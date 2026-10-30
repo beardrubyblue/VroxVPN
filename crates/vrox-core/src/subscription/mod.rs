@@ -1,5 +1,5 @@
-//! Загрузка и парсинг подписки hysteria2 — порт core/subscription.py
-//! (ветка main) на Rust, тот же контракт и те же поля.
+//! Загрузка и парсинг подписки (hysteria2 и AmneziaWG `vpn://` из
+//! 3x-ui) — порт core/subscription.py (ветка main) на Rust.
 
 mod uri;
 
@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
 pub use uri::parse_hysteria2_uri;
+
+use crate::wireguard::{conf_from_vpn_link, server_from_conf, VPN_LINK_PREFIX};
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Server {
@@ -69,18 +71,31 @@ pub async fn fetch_subscription(url: &str, timeout_secs: u64) -> Result<(Vec<Ser
     let mut text = resp.text().await.map_err(|e| e.to_string())?;
     text = text.trim().to_string();
 
-    if !text.starts_with("hysteria2://") {
+    if !text.starts_with("hysteria2://") && !text.starts_with(VPN_LINK_PREFIX) {
         text = try_base64_decode(&text);
     }
 
-    let servers = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with("hysteria2://"))
-        .filter_map(|line| parse_hysteria2_uri(line).ok())
-        .collect();
-
+    let servers = text.lines().map(str::trim).filter_map(parse_line).collect();
     Ok((servers, userinfo))
+}
+
+/// Строка подписки → узел: `hysteria2://` или `vpn://` (AmneziaWG из
+/// 3x-ui, см. wireguard/vpn_link.rs). Остальные протоколы 3x-ui (vless,
+/// vmess…) не поддерживаем — пропускаем молча, как раньше.
+fn parse_line(line: &str) -> Option<Server> {
+    if line.starts_with("hysteria2://") {
+        return parse_hysteria2_uri(line).ok();
+    }
+    if !line.starts_with(VPN_LINK_PREFIX) {
+        return None;
+    }
+    let mut server = conf_from_vpn_link(line).and_then(|conf| server_from_conf(&conf)).ok()?;
+    if server.name.is_empty() {
+        server.name = server.host.clone();
+    }
+    // raw_uri уникален — по нему строится ключ строки в UI
+    server.raw_uri = line.to_string();
+    Some(server)
 }
 
 fn parse_userinfo(header_value: &str) -> UserInfo {
@@ -104,5 +119,23 @@ fn try_base64_decode(text: &str) -> String {
     match STANDARD.decode(&padded) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).to_string(),
         Err(_) => text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_line;
+    use base64::Engine as _;
+
+    #[test]
+    fn parses_vpn_link_lines_and_skips_unknown() {
+        let conf = "[Interface]\nPrivateKey = cHJpdg==\nAddress = 10.8.1.2/32\n\
+                    [Peer]\nPublicKey = cHVi\nAllowedIPs = 0.0.0.0/0\nEndpoint = 192.0.2.1:16327";
+        let line = format!("vpn://{}", base64::engine::general_purpose::STANDARD.encode(conf));
+        let server = parse_line(&line).unwrap();
+        assert!(server.wireguard.is_some());
+        assert_eq!(server.name, "192.0.2.1"); // без комментария в .conf — хост
+        assert_eq!(server.raw_uri, line);
+        assert!(parse_line("vless://uuid@host:443").is_none());
     }
 }

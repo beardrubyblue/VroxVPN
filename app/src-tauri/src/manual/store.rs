@@ -1,5 +1,5 @@
 //! Узлы, добавленные вручную (группа «Added manually»): ссылка
-//! `hysteria2://` или конфиг WireGuard/AmneziaWG (.conf). Храним исходный
+//! `hysteria2://`, конфиг WireGuard/AmneziaWG (.conf) или ссылка `vpn://`. Храним исходный
 //! текст — он и есть источник истины, протокол определяется при разборе.
 //! Файл — в папке данных приложения (на iOS — песочница, шифруется
 //! системой, пока устройство заблокировано).
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use vrox_core::subscription::{parse_hysteria2_uri, Server};
-use crate::wireguard::parse_conf;
+use crate::wireguard::{conf_from_vpn_link, server_from_conf, VPN_LINK_PREFIX};
 
 const FILE_NAME: &str = "manual_servers.json";
 /// Раньше здесь хранились только WireGuard-конфиги — читаем, пока новый
@@ -51,24 +51,27 @@ fn save(app: &AppHandle, servers: &[StoredServer]) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
-/// Разбор текста в узел: ссылка hysteria2:// или .conf WireGuard.
-/// Ошибка — человеку понятная (показывается в уведомлении).
+/// Разбор текста в узел: ссылка hysteria2://, .conf WireGuard или ссылка
+/// vpn:// (AmneziaWG из 3x-ui — внутри тот же .conf). Ошибка — человеку
+/// понятная (показывается в уведомлении).
 fn parse_server(text: &str) -> Result<Server, String> {
     let text = text.trim();
     if text.starts_with("hysteria2://") {
         return parse_hysteria2_uri(text);
     }
-    if !text.contains("[Interface]") {
-        return Err("Paste a hysteria2:// link or a WireGuard config".into());
+    let is_vpn_link = text.starts_with(VPN_LINK_PREFIX);
+    if !is_vpn_link && !text.contains("[Interface]") {
+        return Err("Paste a hysteria2:// or vpn:// link, or a WireGuard config".into());
     }
     // WireGuard на Linux пока не поддерживается — не даём добавить узел,
     // к которому потом нельзя подключиться
     if cfg!(target_os = "linux") {
         return Err("WireGuard is not supported on Linux yet".into());
     }
-    let profile = parse_conf(text)?;
-    let (host, port) = profile.endpoint_host_port()?;
-    Ok(Server { host, port, wireguard: Some(profile), ..Server::default() })
+    if is_vpn_link {
+        return server_from_conf(&conf_from_vpn_link(text)?);
+    }
+    server_from_conf(text)
 }
 
 fn to_server(stored: &StoredServer) -> Option<Server> {
@@ -125,10 +128,15 @@ mod tests {
 
         let conf = "[Interface]\nPrivateKey = cHJpdg==\nAddress = 10.8.0.2/24\n\
                     [Peer]\nPublicKey = cHVi\nAllowedIPs = 0.0.0.0/0\nEndpoint = 192.0.2.1:51820\n";
+        use base64::Engine as _;
+        let link = format!("vpn://{}", base64::engine::general_purpose::STANDARD.encode(conf));
         #[cfg(not(target_os = "linux"))]
-        assert!(parse_server(conf).unwrap().wireguard.is_some());
+        {
+            assert!(parse_server(conf).unwrap().wireguard.is_some());
+            assert_eq!(parse_server(&link).unwrap().host, "192.0.2.1");
+        }
         #[cfg(target_os = "linux")]
-        assert!(parse_server(conf).is_err());
+        assert!(parse_server(conf).is_err() && parse_server(&link).is_err());
 
         assert!(parse_server("https://example.com/sub").is_err());
     }

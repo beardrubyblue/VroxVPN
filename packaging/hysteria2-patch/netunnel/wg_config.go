@@ -18,16 +18,6 @@ import (
 // wireguard/provider.rs::DEFAULT_MTU (MTU интерфейса в iOS).
 const defaultWireGuardMTU = 1280
 
-// obfuscationKeys — параметры маскировки AmneziaWG. В конфиге они пишутся
-// с заглавной (Jc, S1, H1…), в UAPI — строчными; Rust уже приводит к
-// строчным. Без них клиент работает как обычный WireGuard (wg-easy).
-var obfuscationKeys = map[string]bool{
-	"jc": true, "jmin": true, "jmax": true,
-	"s1": true, "s2": true, "s3": true, "s4": true,
-	"h1": true, "h2": true, "h3": true, "h4": true,
-	"i1": true, "i2": true, "i3": true, "i4": true, "i5": true,
-}
-
 // WireGuardConfig — JSON от Rust (разобранный wg-quick .conf). Ключи —
 // base64, как в .conf; Endpoint — уже IP:порт (имя резолвит Rust: внутри
 // песочницы расширения DNS до поднятия тоннеля не работает, см. netunnel.go).
@@ -69,14 +59,18 @@ func (c *WireGuardConfig) uapi() (string, error) {
 
 	keys := make([]string, 0, len(c.Obfuscation))
 	for key := range c.Obfuscation {
-		if !obfuscationKeys[key] {
+		if _, ok := amneziaParams[key]; !ok {
 			return "", fmt.Errorf("netunnel: wireguard: unknown parameter %q", key)
 		}
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		fmt.Fprintf(&b, "%s=%s\n", key, c.Obfuscation[key])
+		value, err := amneziaUAPIValue(key, c.Obfuscation[key])
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%s=%s\n", amneziaParams[key], value)
 	}
 
 	publicKey, err := keyHex("peer public key", c.Peer.PublicKey)

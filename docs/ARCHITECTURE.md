@@ -1455,3 +1455,31 @@ Linux-приложением:
 берётся из кеша, поэтому `toggleConnection` перед подключением ищет его
 свежую версию по имени. Шлюз `vroxgw` кешировал подписку и раньше
 (`/var/lib/vroxgw/servers.json`) — там без изменений.
+
+## AmneziaWG из 3x-ui: ссылки vpn:// и новые параметры
+
+Подключение AmneziaWG, созданное в 3x-ui, не добавлялось ни вручную, ни
+из подписки. Причин было три, все на нашей стороне:
+
+- **Формат ссылки.** 3x-ui отдаёт клиента ссылкой `vpn://` — это base64
+  от обычного `.conf`. Ручной импорт понимал только `hysteria2://` и
+  текст с `[Interface]`, подписка оставляла только строки
+  `hysteria2://`. Теперь `vrox-core/src/wireguard/vpn_link.rs`
+  раскодирует ссылку и строит узел тем же `parse_conf`; имя узла — первый
+  комментарий конфига (3x-ui пишет туда имя клиента). Принимают ссылку
+  ручной импорт (вставка, файл, QR) и подписка. Формат `vpn://` самого
+  AmneziaVPN (сжатый JSON) не поддерживается — ошибка говорит об этом.
+- **Новые параметры AmneziaWG.** Кроме `Jc…I5` 3x-ui пишет
+  `HeaderProtectionKey`, диапазоны `ContentPaddingAddition`,
+  `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`,
+  `MaxHandshakeAttempts` и флаги `RandomTrailers`/`DisableCookies`. Rust
+  их молча выбрасывал. Наш amneziawg-go v3 их уже поддерживает — нужно
+  было только передать: имена и значения для UAPI переводит
+  `netunnel/wg_amnezia.go` (ключ base64 → hex, `on`/`off` → true/false).
+- **Проверка.** Живой тест `wireguard_live_test.go` на сервере 3x-ui:
+  только с `Jc…I1` рукопожатия нет (0 принятых байт), со всеми
+  параметрами DNS-ответ через тоннель приходит за 2 с.
+
+WireGuard по-прежнему только iOS/Android: на Linux узлы `vpn://` из
+подписки отбрасываются (`subscription_cache.rs`), шлюз отбрасывал
+WireGuard-узлы и раньше.

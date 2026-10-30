@@ -77,7 +77,13 @@ fn now_ms() -> u64 {
 
 #[tauri::command]
 pub async fn fetch_subscription(app: AppHandle, url: String) -> Result<SubscriptionData, String> {
-    let (servers, userinfo) = subscription::fetch_subscription(&url, FETCH_TIMEOUT_SECS).await?;
+    let (mut servers, userinfo) = subscription::fetch_subscription(&url, FETCH_TIMEOUT_SECS).await?;
+    // AmneziaWG-узлы подписки (vpn://) на Linux не показываем: WireGuard
+    // там пока не поддерживается (как в manual/store.rs) — к ним нельзя
+    // было бы подключиться
+    if cfg!(target_os = "linux") {
+        servers.retain(|server| server.wireguard.is_none());
+    }
     let entry = CachedSubscription { servers: servers.clone(), userinfo: userinfo.clone(), updated_at: now_ms() };
     update(&app, |cache| {
         cache.insert(url, entry);

@@ -9,10 +9,11 @@ import type { useManualServers } from "@/hooks/manual";
 
 type TPushToast = (text: string, kind?: "error" | "info", detail?: string) => void;
 
-// Текст одного сервера (ссылка hysteria2:// или .conf WireGuard), а не
-// ссылка на подписку — то же правило, что в Rust manual/store.rs.
+// Текст одного сервера (ссылка hysteria2://, vpn:// AmneziaWG из 3x-ui
+// или .conf WireGuard), а не ссылка на подписку — то же правило, что в
+// Rust manual/store.rs.
 function isSingleServer(text: string): boolean {
-  return text.startsWith("hysteria2://") || text.includes("[Interface]");
+  return text.startsWith("hysteria2://") || text.startsWith("vpn://") || text.includes("[Interface]");
 }
 
 // Шторка «+» экрана Nodes (вкладки Subscription / Server) и кнопка PASTE,

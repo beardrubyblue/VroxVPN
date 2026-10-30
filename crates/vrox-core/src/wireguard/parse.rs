@@ -2,9 +2,15 @@
 
 use super::{WireGuardPeer, WireGuardProfile};
 
-/// Параметры маскировки AmneziaWG — в .conf с заглавной (Jc, S1, H1…).
+/// Параметры AmneziaWG — в .conf с заглавной (Jc, S1, H1…), храним
+/// строчными; имена и значения для UAPI переводит Go
+/// (netunnel/wg_amnezia.go, менять синхронно). Вторая строка — новая
+/// AmneziaWG из 3x-ui: раньше её параметры молча выбрасывались, и с
+/// сервером, где они включены, рукопожатие не проходило.
 const OBFUSCATION_KEYS: &[&str] = &[
     "jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5",
+    "headerprotectionkey", "contentpaddingaddition", "rekeyaftertime", "rekeytimeout", "rejectaftertime",
+    "keepalivetimeout", "maxhandshakeattempts", "randomtrailers", "disablecookies",
 ];
 
 enum Section {

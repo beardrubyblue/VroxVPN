@@ -1,5 +1,5 @@
 //! Протокол WireGuard / AmneziaWG: типы узла и разбор конфигов wg-quick
-//! (.conf). Конфиг для NE-расширения — в приложении (app/src-tauri/src/
+//! (.conf) и ссылок `vpn://` из 3x-ui (vpn_link.rs). Конфиг для NE-расширения — в приложении (app/src-tauri/src/
 //! wireguard/provider.rs). Сам тоннель — Go (packaging/hysteria2-patch/
 //! netunnel/wireguard.go). Хранение добавленных вручную узлов (любого
 //! протокола) — в manual/. iOS и Android: на Linux WireGuard пока не
@@ -9,12 +9,14 @@
 //! пинг, трей и исключение IP сервера из тоннеля работают как у hysteria2.
 
 mod parse;
+mod vpn_link;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 pub use parse::parse_conf;
+pub use vpn_link::{conf_from_vpn_link, server_from_conf, VPN_LINK_PREFIX};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct WireGuardPeer {

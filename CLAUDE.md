@@ -382,7 +382,9 @@ abstraction — drop the React-Native-specific tooling rules.
 - **Nodes are grouped by SOURCE, protocol is a node attribute.** Sources:
   subscriptions (`subscription.rs`, one group per subscription) and
   "Added manually" (`app/src-tauri/src/manual/` — a single `hysteria2://`
-  link or a WireGuard `.conf`, protocol auto-detected, stored as raw text
+  link, a WireGuard `.conf` or a 3x-ui AmneziaWG `vpn://` link (base64 of
+  the `.conf`, also accepted in subscriptions — `wireguard/vpn_link.rs` in
+  vrox-core), protocol auto-detected, stored as raw text
   in `manual_servers.json`, `Server.manual_id`). Protocols: Hysteria2,
   WireGuard, AmneziaWG — label in the row + filter chips. The "+" sheet
   has two tabs: Subscription / Server (paste, file via
