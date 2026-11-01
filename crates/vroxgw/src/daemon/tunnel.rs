@@ -37,7 +37,7 @@ fn write_config(server: &Server, is_ru_bypass: bool) -> Result<(), String> {
         let (ipv4, ipv6) = load_ru_cidrs(&dirs);
         RuBypass { ipv4, ipv6, domains: load_ru_domains(&dirs) }
     });
-    let yaml = generate_yaml(server, bypass)?;
+    let yaml = generate_yaml(server, bypass, &[])?;
     std::fs::create_dir_all(RUN_DIR).map_err(|e| e.to_string())?;
     let mut file = std::fs::OpenOptions::new()
         .write(true)

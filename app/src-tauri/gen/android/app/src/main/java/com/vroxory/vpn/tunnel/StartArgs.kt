@@ -15,6 +15,9 @@ class StartArgs {
   // маршруты мимо тоннеля: сервер, локальные сети, RU-обход
   var ipv4Exclude: List<String> = emptyList()
   var ipv6Exclude: List<String> = emptyList()
+  // DNS тоннеля; пустой — DNS_SERVERS из VroxVpnService (свой — только у
+  // корпоративного узла Texstor, config_gen/corp.rs)
+  var dnsServers: List<String> = emptyList()
   // имя узла — в постоянное уведомление
   var sessionName: String = ""
 }

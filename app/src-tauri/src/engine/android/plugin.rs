@@ -30,6 +30,9 @@ pub struct StartArgs {
     /// Маршруты мимо тоннеля — `VpnService.Builder.excludeRoute` (API 33+).
     pub ipv4_exclude: Vec<String>,
     pub ipv6_exclude: Vec<String>,
+    /// DNS тоннеля; пустой — DNS по умолчанию из `VroxVpnService`
+    /// (корпоративный узел Texstor передаёт свой, см. config_gen/corp.rs).
+    pub dns_servers: Vec<String>,
     /// Имя узла — в постоянное уведомление.
     pub session_name: String,
 }

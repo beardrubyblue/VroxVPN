@@ -109,6 +109,23 @@ case "$cmd" in
         ip link delete "$iface"
         ;;
 
+    corp-dns)
+        # Корпоративная сеть Texstor (узел Texstor Corp): split DNS на
+        # интерфейсе тоннеля — только корпоративные домены идут на
+        # виртуальный DNS 10.8.0.53 (Xray → CoreDNS шлюза), остальное — как
+        # раньше. Значения — константы, не аргументы (как и у остальных
+        # команд); менять синхронно с app/src-tauri/src/config_gen/corp.rs.
+        # Настройка живёт на самом интерфейсе и пропадает вместе с ним при
+        # отключении. Интерфейс создаёт vroxcore — ждём его до 5 секунд.
+        for _ in $(seq 1 25); do
+            ip link show "$TUN_IFACE" >/dev/null 2>&1 && break
+            sleep 0.2
+        done
+        command -v resolvectl >/dev/null || { echo "нет resolvectl (systemd-resolved)" >&2; exit 1; }
+        resolvectl dns "$TUN_IFACE" 10.8.0.53
+        resolvectl domain "$TUN_IFACE" '~texstor.com' '~crmtochka.com' '~vroxory.com' '~corp'
+        ;;
+
     nft-apply)
         # правила читаются из stdin — формирует их наш Python-код
         nft -f -

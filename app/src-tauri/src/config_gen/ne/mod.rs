@@ -1,13 +1,11 @@
 //! NetworkExtension (iOS) и Android VpnService: конфиг не файлом, а JSON
 //! в памяти + исключённые маршруты, которые выставляет нативная сторона.
 
-mod corp;
 mod routes;
 
 use vrox_core::config_gen::resolve_server_addresses;
 use vrox_core::subscription::Server;
 
-pub use corp::{apply_corp_network, is_corp_node};
 pub use routes::{generate_excluded_routes, keep_in_tunnel, ExcludedRoutes};
 
 /// JSON-вариант конфига для NE-пути — те же поля, что

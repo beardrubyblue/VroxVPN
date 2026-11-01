@@ -91,7 +91,7 @@ class VroxVpnService : VpnService() {
       args.ipv4Exclude.forEach { builder.excludeRoute(parsePrefix(it)) }
       if (args.inet6Addr != null) args.ipv6Exclude.forEach { builder.excludeRoute(parsePrefix(it)) }
     }
-    DNS_SERVERS.forEach { builder.addDnsServer(it) }
+    args.dnsServers.ifEmpty { DNS_SERVERS }.forEach { builder.addDnsServer(it) }
 
     val tun = builder.establish() ?: error("VPN permission revoked")
     // detachFd — fd переходит во владение Go, закрывается в Tunnel.stop()

@@ -5,7 +5,7 @@
 
 mod yaml;
 
-use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 
 use crate::subscription::Server;
 
@@ -42,6 +42,33 @@ pub fn base_excluded_routes(server: &Server) -> (Vec<String>, Vec<String>) {
     (ipv4, ipv6)
 }
 
+/// Вернуть в тоннель адреса из исключённых частных диапазонов: убирает из
+/// `ipv4_exclude` каждый диапазон, в который попадает хотя бы один из
+/// `addresses` (CIDR или голый IP). Исключение 10.0.0.0/8 и т.п. пропадает
+/// целиком — точечно вырезать подсеть ни NE, ни sing-tun не умеют, а
+/// прямой доступ к домашней сети на iOS/Android сохраняют их собственные
+/// исключения локальной сети. Нужно подсети WireGuard-интерфейса и
+/// корпоративной сети Texstor (обе внутри 10.0.0.0/8).
+pub fn keep_in_tunnel(ipv4_exclude: &mut Vec<String>, addresses: &[impl AsRef<str>]) {
+    let kept: Vec<u32> = addresses
+        .iter()
+        .filter_map(|address| parse_ipv4_cidr(address.as_ref()).map(|(ip, _)| ip))
+        .collect();
+    ipv4_exclude.retain(|range| match parse_ipv4_cidr(range) {
+        Some((network, mask)) => !kept.iter().any(|ip| ip & mask == network & mask),
+        None => true,
+    });
+}
+
+/// Разбор IPv4 CIDR «10.8.0.14/24» → (адрес, маска); без префикса — /32.
+fn parse_ipv4_cidr(cidr: &str) -> Option<(u32, u32)> {
+    let (address, prefix) = cidr.split_once('/').unwrap_or((cidr, "32"));
+    let address = u32::from(address.trim().parse::<Ipv4Addr>().ok()?);
+    let prefix = prefix.trim().parse::<u32>().ok().filter(|prefix| *prefix <= 32)?;
+    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+    Some((address, mask))
+}
+
 /// Резолвит host в IPv4/IPv6 адреса — нужны для exclude-маршрутов, иначе
 /// пакеты к самому VPN-серверу уйдут в TUN и получится routing loop.
 pub fn resolve_server_addresses(host: &str) -> (Vec<String>, Vec<String>) {
@@ -66,4 +93,16 @@ pub fn resolve_server_addresses(host: &str) -> (Vec<String>, Vec<String>) {
         }
     }
     (ipv4, ipv6)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn keep_in_tunnel_drops_ranges_containing_kept_addresses() {
+        let mut excluded = ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "203.0.113.5/32"]
+            .map(String::from)
+            .to_vec();
+        super::keep_in_tunnel(&mut excluded, &["10.0.1.0/24", "10.8.0.53"]);
+        assert_eq!(excluded, vec!["192.168.0.0/16", "172.16.0.0/12", "203.0.113.5/32"]);
+    }
 }

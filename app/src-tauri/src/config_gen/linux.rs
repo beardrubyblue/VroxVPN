@@ -68,7 +68,10 @@ pub fn generate_config(
 ) -> Result<PathBuf, String> {
     ensure_private_config_dir()?;
     let bypass = if ru_bypass { Some(bypass::load(app)?) } else { None };
-    let yaml_str = generate_yaml(server, bypass)?;
+    // корпоративная сеть Texstor: её подсети в тоннель (DNS — отдельно,
+    // engine/linux/connect.rs через helper `corp-dns`)
+    let keep: &[&str] = if super::corp::is_corp_node(server) { &super::corp::CORP_SUBNETS } else { &[] };
+    let yaml_str = generate_yaml(server, bypass, keep)?;
 
     // суффикс-хэш от host:port — без него два сервера, чьи имена совпадают
     // после санитизации (например "Server #1" и "Server_#1" оба дают

@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::process::CommandEvent;
 use tauri_plugin_shell::ShellExt;
 
+use super::helper::run_helper;
 use crate::config_gen;
 use crate::engine::{ConnectionHandle, EngineState, Slot};
 use vrox_core::subscription::Server;
@@ -120,6 +121,18 @@ pub async fn spawn_client(
             "vroxcore завершился сразу после запуска — соединение не установлено (см. лог)"
                 .into(),
         );
+    }
+
+    // корпоративная сеть Texstor: split DNS на интерфейсе тоннеля через
+    // systemd-resolved (только корпоративные домены → 10.8.0.53, см.
+    // config_gen/corp.rs). Ошибка не рвёт подключение: тоннель работает,
+    // не резолвятся только внутренние имена.
+    if config_gen::corp::is_corp_node(server) {
+        let app_for_dns = app.clone();
+        let dns = tauri::async_runtime::spawn_blocking(move || run_helper(&app_for_dns, &["corp-dns"])).await;
+        if let Err(err) = dns.map_err(|e| e.to_string()).and_then(|result| result) {
+            println!("[corp-dns] не удалось настроить DNS: {err}");
+        }
     }
 
     Ok((child, config_path))

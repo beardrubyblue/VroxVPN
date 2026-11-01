@@ -111,9 +111,9 @@ pub async fn spawn_client(
         None => config_gen::generate_provider_config_json(server),
     };
     // корпоративная сеть Texstor — автоматически, только на узле Texstor
-    // Corp (на других узлах её адресов нет, см. config_gen/ne/corp.rs)
-    if config_gen::is_corp_node(server) {
-        config_gen::apply_corp_network(&mut excluded, &mut provider_config);
+    // Corp (на других узлах её адресов нет, см. config_gen/corp.rs)
+    if config_gen::corp::is_corp_node(server) {
+        config_gen::corp::apply_corp_network(&mut excluded, &mut provider_config);
     }
     let config_json = serde_json::to_string(&provider_config).map_err(|e| e.to_string())?;
     let inet4_addr = provider_config["inet4Addr"]

@@ -1,8 +1,6 @@
 //! Маршруты мимо тоннеля для NE/VpnService: что исключить и как вернуть
 //! в тоннель отдельные подсети из исключённых частных диапазонов.
 
-use std::net::Ipv4Addr;
-
 use tauri::AppHandle;
 use vrox_core::bypass::load_ru_cidrs;
 use vrox_core::config_gen::base_excluded_routes;
@@ -63,27 +61,8 @@ pub fn generate_excluded_routes(
     Ok(ExcludedRoutes { ipv4, ipv6 })
 }
 
-/// Вернуть в тоннель адреса из исключённых частных диапазонов: убирает
-/// из `excluded.ipv4` каждый диапазон, в который попадает хотя бы один из
-/// `addresses` (CIDR или голый IP). Исключение 10.0.0.0/8 и т.п. целиком
-/// пропадает — точечно вырезать подсеть NE не умеет, а прямой доступ к
-/// домашней сети и так сохраняет `excludeLocalNetworks` профиля.
+/// Вернуть в тоннель адреса из исключённых частных диапазонов — общая
+/// логика в `vrox_core::config_gen::keep_in_tunnel`.
 pub fn keep_in_tunnel(excluded: &mut ExcludedRoutes, addresses: &[impl AsRef<str>]) {
-    let kept: Vec<u32> = addresses
-        .iter()
-        .filter_map(|address| parse_ipv4_cidr(address.as_ref()).map(|(ip, _)| ip))
-        .collect();
-    excluded.ipv4.retain(|range| match parse_ipv4_cidr(range) {
-        Some((network, mask)) => !kept.iter().any(|ip| ip & mask == network & mask),
-        None => true,
-    });
-}
-
-/// Разбор IPv4 CIDR «10.8.0.14/24» → (адрес, маска); без префикса — /32.
-fn parse_ipv4_cidr(cidr: &str) -> Option<(u32, u32)> {
-    let (address, prefix) = cidr.split_once('/').unwrap_or((cidr, "32"));
-    let address = u32::from(address.trim().parse::<Ipv4Addr>().ok()?);
-    let prefix = prefix.trim().parse::<u32>().ok().filter(|prefix| *prefix <= 32)?;
-    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
-    Some((address, mask))
+    vrox_core::config_gen::keep_in_tunnel(&mut excluded.ipv4, addresses);
 }

@@ -2,7 +2,7 @@
 
 use serde_yaml::{Mapping, Value};
 
-use super::{base_excluded_routes, RuBypass, TUN_NAME};
+use super::{base_excluded_routes, keep_in_tunnel, RuBypass, TUN_NAME};
 use crate::subscription::Server;
 
 fn s(v: impl Into<String>) -> Value {
@@ -16,8 +16,11 @@ fn str_seq(items: impl IntoIterator<Item = String>) -> Value {
 /// Текст YAML для сервера. `ru_bypass`: geoip-исключения IP-диапазонов
 /// России в маршрутах TUN и directDomains (geosite) для сайтов на
 /// зарубежном CDN, которые под geoip не попадают — см. docs/ARCHITECTURE.md.
-pub fn generate_yaml(server: &Server, ru_bypass: Option<RuBypass>) -> Result<String, String> {
+/// `keep`: подсети, которые идут в тоннель вопреки исключению частных
+/// диапазонов (корпоративная сеть Texstor, см. `keep_in_tunnel`).
+pub fn generate_yaml(server: &Server, ru_bypass: Option<RuBypass>, keep: &[&str]) -> Result<String, String> {
     let (mut ipv4_exclude, mut ipv6_exclude) = base_excluded_routes(server);
+    keep_in_tunnel(&mut ipv4_exclude, keep);
     let mut direct_domains: Vec<String> = Vec::new();
     if let Some(bypass) = ru_bypass {
         ipv4_exclude.extend(bypass.ipv4);
@@ -114,7 +117,7 @@ mod tests {
             ipv6: vec![],
             domains: vec!["ya.ru".into()],
         };
-        let yaml = generate_yaml(&test_server(), Some(bypass)).unwrap();
+        let yaml = generate_yaml(&test_server(), Some(bypass), &[]).unwrap();
         let config: Value = serde_yaml::from_str(&yaml).unwrap();
 
         assert_eq!(config["server"], s("127.0.0.1:443"));
@@ -130,7 +133,7 @@ mod tests {
 
     #[test]
     fn yaml_without_bypass_has_no_direct_domains() {
-        let yaml = generate_yaml(&test_server(), None).unwrap();
+        let yaml = generate_yaml(&test_server(), None, &[]).unwrap();
         let config: Value = serde_yaml::from_str(&yaml).unwrap();
         assert!(config["tun"].get("directDomains").is_none());
     }
@@ -139,7 +142,7 @@ mod tests {
     fn yaml_has_no_bandwidth() {
         // Заявленный bandwidth переводит сервер на Brutal с потолком
         // скорости — см. комментарий в generate_yaml.
-        let yaml = generate_yaml(&test_server(), None).unwrap();
+        let yaml = generate_yaml(&test_server(), None, &[]).unwrap();
         let config: Value = serde_yaml::from_str(&yaml).unwrap();
         assert!(config.get("bandwidth").is_none());
     }

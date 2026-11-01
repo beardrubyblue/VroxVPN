@@ -1497,18 +1497,26 @@ Traefik) и имена вида `db.texstor.corp`. Xray на inbound «Texstor C
 CoreDNS.
 
 В приложении режим включается сам при подключении к узлу «Texstor Corp»
-(`is_corp_node`, только NE-путь), адреса — константы в `config_gen/ne/corp.rs`:
+(`is_corp_node`), на всех платформах; адреса — константы в
+`config_gen/corp.rs`:
 
 - **Маршруты.** `base_excluded_routes` всегда пускает 10.0.0.0/8 мимо
   тоннеля, и запросы к сервисам до сервера не доходили. На этом узле
-  `keep_in_tunnel` убирает это исключение — тот же приём, что уже был
-  для подсети WireGuard (общий код переехал в `config_gen/ne/routes.rs`).
-  Домашняя сеть остаётся доступной через `excludeLocalNetworks`.
-- **DNS.** DoH на `10.8.0.53` (URL с доменом сертификата CoreDNS), а не
-  обычный UDP: на iPhone не больше 32 UDP-relay, и UDP-DNS забивал лимит —
-  та же причина, по которой обычный DNS тоннеля тоже DoH. Поля
-  `dnsServers`/`dnsURL` кладёт Rust в конфиг, читает расширение
-  (`PacketTunnelProvider.swift::makeDNSSettings`), Go их игнорирует.
+  `keep_in_tunnel` (общий для всех платформ, `vrox-core/config_gen`, им же
+  пользуется WireGuard) убирает это исключение: на iOS/Android — в
+  excludedRoutes, на Linux — в `tun.route.ipv4Exclude` YAML.
+- **DNS** — по-разному, потому что разные ограничения:
+  - iOS/macOS — DoH на `10.8.0.53` (URL с доменом сертификата CoreDNS):
+    на iPhone не больше 32 UDP-relay, обычный UDP-DNS забивал лимит. Поля
+    `dnsServers`/`dnsURL` кладёт Rust в конфиг, читает
+    `PacketTunnelProvider.swift::makeDNSSettings`, Go их игнорирует;
+  - Android — обычный DNS `10.8.0.53` через `StartArgs.dnsServers`
+    (VpnService не умеет DoH, лимита на relay у процесса нет);
+  - Linux — split DNS systemd-resolved на `tun-vroxory`: только
+    корпоративные домены на `10.8.0.53` (команда `corp-dns` в
+    privileged_helper.sh с фиксированными значениями), остальной DNS как
+    раньше. Без resolvectl тоннель работает, не резолвятся только
+    внутренние имена.
 
 Первая версия включала режим ручным тумблером в настройках на любом узле:
 на NL/DE с ним пропадал DNS — `10.8.0.53` есть только за Texstor. Тумблер
