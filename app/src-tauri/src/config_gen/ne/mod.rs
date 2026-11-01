@@ -7,7 +7,7 @@ mod routes;
 use vrox_core::config_gen::resolve_server_addresses;
 use vrox_core::subscription::Server;
 
-pub use corp::apply_corp_network;
+pub use corp::{apply_corp_network, is_corp_node};
 pub use routes::{generate_excluded_routes, keep_in_tunnel, ExcludedRoutes};
 
 /// JSON-вариант конфига для NE-пути — те же поля, что

@@ -12,7 +12,7 @@ mod ne;
 pub use linux::generate_config;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
 pub use ne::{
-    apply_corp_network, generate_excluded_routes, generate_provider_config_json, keep_in_tunnel,
+    apply_corp_network, generate_excluded_routes, is_corp_node, generate_provider_config_json, keep_in_tunnel,
     ExcludedRoutes,
 };
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Ic } from "@/design/icons";
 import type { UpdateInfo } from "@/types";
-import { isAndroid, isLinux, isMobile } from "@/utils/platform";
+import { isMobile } from "@/utils/platform";
 
 export type Theme = "light" | "dark";
 
@@ -12,8 +12,6 @@ interface SettingsScreenProps {
   onRuBypassChange: (v: boolean) => void;
   killSwitch: boolean;
   onKillSwitchChange: (v: boolean) => void;
-  corpNetwork: boolean;
-  onCorpNetworkChange: (v: boolean) => void;
   connected: boolean;
   geoipLoading: boolean;
   onUpdateGeoip: () => void;
@@ -201,15 +199,6 @@ export function SettingsScreen(p: SettingsScreenProps) {
             sub="Send RU traffic outside the tunnel"
             right={<SetSwitch on={p.ruBypass} onChange={p.onRuBypassChange} disabled={p.connected} />}
           />
-          {/* Корпоративная сеть — только NE-путь (iOS, в т.ч. на Mac): на
-              Linux и Android тоннель строится иначе (config_gen/ne/corp.rs) */}
-          {!isLinux && !isAndroid && (
-            <SetRow
-              title="Texstor network"
-              sub="Internal services & DNS · Texstor Corp node"
-              right={<SetSwitch on={p.corpNetwork} onChange={p.onCorpNetworkChange} disabled={p.connected} />}
-            />
-          )}
           <SetRow
             title="Russia IP database"
             sub={p.bypassStatus && p.bypassStatus.startsWith("geoip") ? p.bypassStatus : "geoip · IP ranges"}

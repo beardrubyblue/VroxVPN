@@ -91,8 +91,6 @@ function App() {
           onRuBypassChange={settings.onRuBypassChange}
           killSwitch={settings.killSwitch}
           onKillSwitchChange={settings.onKillSwitchChange}
-          corpNetwork={settings.corpNetwork}
-          onCorpNetworkChange={settings.onCorpNetworkChange}
           connected={connection.status.connected}
           geoipLoading={geo.geoipLoading}
           onUpdateGeoip={geo.updateGeoip}

@@ -110,13 +110,9 @@ pub async fn spawn_client(
         Some(profile) => crate::wireguard::provider::provider_config_json(profile)?,
         None => config_gen::generate_provider_config_json(server),
     };
-    // тумблер «Texstor network»: читаем из settings.json, а не аргументом
-    // connect — нужен только NE-пути, Linux его не знает
-    let corp_network = crate::settings::load(app)
-        .get("corp_network_enabled")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    if corp_network {
+    // корпоративная сеть Texstor — автоматически, только на узле Texstor
+    // Corp (на других узлах её адресов нет, см. config_gen/ne/corp.rs)
+    if config_gen::is_corp_node(server) {
         config_gen::apply_corp_network(&mut excluded, &mut provider_config);
     }
     let config_json = serde_json::to_string(&provider_config).map_err(|e| e.to_string())?;
