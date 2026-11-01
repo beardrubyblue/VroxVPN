@@ -1483,3 +1483,32 @@ Linux-приложением:
 WireGuard по-прежнему только iOS/Android: на Linux узлы `vpn://` из
 подписки отбрасываются (`subscription_cache.rs`), шлюз отбрасывал
 WireGuard-узлы и раньше.
+
+## Корпоративная сеть Texstor (тумблер)
+
+Сотрудникам нужен доступ к базам и сервисам Docker на сервере Texstor и к
+закрытым доменам — только через VPN. Сервисы живут в overlay-сети Swarm
+`dokploy-network` (10.0.1.0/24); с хоста, где работает 3x-ui
+(`network_mode: host`), этой сети не видно. Поэтому на сервере стоит
+шлюз `corp-gateway` внутри `dokploy-network`: gost (SOCKS) и CoreDNS.
+CoreDNS отвечает внутренними адресами на закрытые домены (внутренний
+Traefik) и имена вида `db.texstor.corp`. Xray на inbound «Texstor Corp»
+отправляет `10.0.1.0/24` в шлюз, а виртуальный адрес `10.8.0.53` — в
+CoreDNS.
+
+В приложении это тумблер «Texstor network» (`corp_network_enabled`,
+только NE-путь), адреса — константы в `config_gen/ne/corp.rs`:
+
+- **Маршруты.** `base_excluded_routes` всегда пускает 10.0.0.0/8 мимо
+  тоннеля, и запросы к сервисам до сервера не доходили. С тумблером
+  `keep_in_tunnel` убирает это исключение — тот же приём, что уже был
+  для подсети WireGuard (общий код переехал в `config_gen/ne/routes.rs`).
+  Домашняя сеть остаётся доступной через `excludeLocalNetworks`.
+- **DNS.** DoH на `10.8.0.53` (URL с доменом сертификата CoreDNS), а не
+  обычный UDP: на iPhone не больше 32 UDP-relay, и UDP-DNS забивал лимит —
+  та же причина, по которой обычный DNS тоннеля тоже DoH. Поля
+  `dnsServers`/`dnsURL` кладёт Rust в конфиг, читает расширение
+  (`PacketTunnelProvider.swift::makeDNSSettings`), Go их игнорирует.
+
+Тумблер работает только вместе с узлом «Texstor Corp»: на других узлах
+`10.8.0.53` недоступен, и с включённым тумблером DNS не работает.

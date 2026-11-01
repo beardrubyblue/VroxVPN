@@ -106,9 +106,15 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     /// `servers` — IP для доступа к самому DoH-серверу (без них его имя
     /// пришлось бы резолвить обычным DNS). Оба адреса маршрутизируются в
     /// тоннель, как и раньше 1.1.1.1.
-    private static func makeDNSSettings() -> NEDNSSettings {
-        let dns = NEDNSOverHTTPSSettings(servers: ["1.1.1.1", "1.0.0.1"])
-        dns.serverURL = URL(string: "https://cloudflare-dns.com/dns-query")
+    /// С тумблером «Texstor network» Rust кладёт в конфиг `dnsServers`/
+    /// `dnsURL` (config_gen/ne/corp.rs) — тот же DoH, но на корпоративный
+    /// CoreDNS, который знает внутренние имена Texstor.
+    private static func makeDNSSettings(configJSON: String) -> NEDNSSettings {
+        let config = (try? JSONSerialization.jsonObject(with: Data(configJSON.utf8))) as? [String: Any]
+        let servers = (config?["dnsServers"] as? [String]) ?? ["1.1.1.1", "1.0.0.1"]
+        let url = (config?["dnsURL"] as? String) ?? "https://cloudflare-dns.com/dns-query"
+        let dns = NEDNSOverHTTPSSettings(servers: servers)
+        dns.serverURL = URL(string: url)
         return dns
     }
 
@@ -216,7 +222,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // тоннеле). Публичные DNS реально резолвятся через тот же
         // udpForwarderHandler (netunnel/handler.go) — для стека порт 53
         // ничем не отличается от любого другого UDP-трафика.
-        settings.dnsSettings = Self.makeDNSSettings()
+        settings.dnsSettings = Self.makeDNSSettings(configJSON: configJSON)
 
         self.setTunnelNetworkSettings(settings) { [weak self] error in
             guard let self else { return }

@@ -3,10 +3,8 @@
 //! Плюс `inet4Addr`/`mtu`, которые engine/macos/connect читает для
 //! сетевых настроек тоннеля (Go эти поля игнорирует).
 
-use std::net::Ipv4Addr;
-
 use super::WireGuardProfile;
-use crate::config_gen::{resolve_server_addresses, ExcludedRoutes};
+use crate::config_gen::{keep_in_tunnel, resolve_server_addresses, ExcludedRoutes};
 
 /// MTU, если в конфиге его нет (wg-easy не пишет): 1280, как официальный
 /// WireGuard для iOS — с десктопными 1420 тоннель на iPhone «подключался»,
@@ -48,15 +46,6 @@ pub fn provider_config_json(profile: &WireGuardProfile) -> Result<serde_json::Va
     }))
 }
 
-/// Разбор IPv4 CIDR «10.8.0.14/24» → (адрес, маска); без префикса — /32.
-fn parse_ipv4_cidr(cidr: &str) -> Option<(u32, u32)> {
-    let (address, prefix) = cidr.split_once('/').unwrap_or((cidr, "32"));
-    let address = u32::from(address.trim().parse::<Ipv4Addr>().ok()?);
-    let prefix = prefix.trim().parse::<u32>().ok().filter(|prefix| *prefix <= 32)?;
-    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
-    Some((address, mask))
-}
-
 /// Убрать из исключений тоннеля частные диапазоны, в которые попадает
 /// адрес WireGuard-интерфейса. config_gen исключает 10.0.0.0/8,
 /// 172.16.0.0/12 и 192.168.0.0/16 (локальная сеть — напрямую), а wg-easy
@@ -67,15 +56,7 @@ fn parse_ipv4_cidr(cidr: &str) -> Option<(u32, u32)> {
 /// 100.100.100.101 вне этих диапазонов, поэтому проблемы не было.
 /// Официальный клиент подсеть своего адреса тоже явно направляет в тоннель.
 pub fn keep_tunnel_subnet(excluded: &mut ExcludedRoutes, profile: &WireGuardProfile) {
-    let tunnel_addresses: Vec<u32> = profile
-        .addresses
-        .iter()
-        .filter_map(|address| parse_ipv4_cidr(address).map(|(ip, _)| ip))
-        .collect();
-    excluded.ipv4.retain(|range| match parse_ipv4_cidr(range) {
-        Some((network, mask)) => !tunnel_addresses.iter().any(|ip| ip & mask == network & mask),
-        None => true,
-    });
+    keep_in_tunnel(excluded, &profile.addresses);
 }
 
 #[cfg(test)]

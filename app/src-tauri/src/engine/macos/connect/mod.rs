@@ -106,10 +106,19 @@ pub async fn spawn_client(
         crate::wireguard::provider::keep_tunnel_subnet(&mut excluded, profile);
     }
     // протокол узла: WireGuard — импортированный .conf, иначе hysteria2
-    let provider_config = match &server.wireguard {
+    let mut provider_config = match &server.wireguard {
         Some(profile) => crate::wireguard::provider::provider_config_json(profile)?,
         None => config_gen::generate_provider_config_json(server),
     };
+    // тумблер «Texstor network»: читаем из settings.json, а не аргументом
+    // connect — нужен только NE-пути, Linux его не знает
+    let corp_network = crate::settings::load(app)
+        .get("corp_network_enabled")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    if corp_network {
+        config_gen::apply_corp_network(&mut excluded, &mut provider_config);
+    }
     let config_json = serde_json::to_string(&provider_config).map_err(|e| e.to_string())?;
     let inet4_addr = provider_config["inet4Addr"]
         .as_str()
