@@ -1,6 +1,7 @@
 package netunnel
 
 import (
+	"errors"
 	"io"
 	"net"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 
 	"github.com/apernet/hysteria/core/v2/client"
+	coreErrs "github.com/apernet/hysteria/core/v2/errors"
 )
 
 // copyBufPool — пул буферов для io.CopyBuffer. 4 КиБ вместо дефолтных
@@ -184,7 +186,15 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 
 		hyConn, err := h.getClient().TCP(reqAddr)
 		if err != nil {
-			h.noteDialResult(false) // мёртвый тоннель? копим streak, форсим реконнект
+			// DialError — сервер жив и ответил, просто сам не дозвонился до
+			// адреса (типичный случай — IPv6-сайт, а у выхода нет IPv6).
+			// Раньше такая ошибка копила streak "мёртвого тоннеля" и через
+			// reconnectFailThreshold рвала рабочее соединение реконнектом;
+			// с IPv6 в тоннеле на iOS (до этого Swift его вообще не
+			// заворачивал) таких отказов стало бы много. Браузер на RST
+			// сразу откатывается на IPv4 (Happy Eyeballs).
+			var dialErr coreErrs.DialError
+			h.noteDialResult(errors.As(err, &dialErr))
 			r.Complete(true)
 			return
 		}

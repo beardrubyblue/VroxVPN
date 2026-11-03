@@ -100,11 +100,8 @@ fn nsstring_array(items: &[String]) -> Retained<NSArray<NSString>> {
 /// `configJSON` — формат `netunnel.Config`
 /// (`packaging/hysteria2-patch/netunnel/netunnel.go`), строится
 /// `config_gen::generate_provider_config_json`. `ipv4Exclude`/
-/// `ipv6Exclude` — статическая часть Фазы 3 плана
-/// (`config_gen::generate_excluded_routes`); Swift-сторона их пока не
-/// читает (см. TODO в PacketTunnelProvider.swift) — передаём заранее,
-/// чтобы не было второго похода сюда, когда Swift-часть Фазы 3 будет
-/// готова.
+/// `ipv6Exclude` — исключения маршрутов (`config_gen::generate_excluded_routes`),
+/// Swift кладёт их в excludedRoutes IPv4/IPv6-настроек тоннеля.
 pub(super) fn build_provider_configuration(
     config_json: &str,
     excluded: &ExcludedRoutes,

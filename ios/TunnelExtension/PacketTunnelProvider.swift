@@ -49,6 +49,14 @@ private func parseIPv4ExcludedRoutes(_ cidrs: [String]) -> [NEIPv4Route] {
     }
 }
 
+private func parseIPv6ExcludedRoutes(_ cidrs: [String]) -> [NEIPv6Route] {
+    cidrs.compactMap { cidr in
+        let parts = cidr.split(separator: "/")
+        guard parts.count == 2, let prefixLength = Int(parts[1]) else { return nil }
+        return NEIPv6Route(destinationAddress: String(parts[0]), networkPrefixLength: NSNumber(value: prefixLength))
+    }
+}
+
 /// Хост для netunnel (см. packaging/hysteria2-patch/netunnel/) —
 /// gVisor-стек + hysteria2-клиент без настоящего TUN-устройства, собран
 /// через `gomobile bind` в GoNetunnel.xcframework (см. ../build-go-
@@ -116,6 +124,25 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         let dns = NEDNSOverHTTPSSettings(servers: servers)
         dns.serverURL = URL(string: url)
         return dns
+    }
+
+    /// IPv6 в тоннель — только если в конфиге есть `inet6Addr` (hysteria2,
+    /// config_gen/ne/mod.rs; у WireGuard его нет — как и на Android).
+    /// Раньше ipv6Settings не задавались вовсе, хотя Rust присылал и
+    /// inet6Addr, и ipv6Exclude, а gVisor-стек в Go IPv6 поднимал: в сети с
+    /// IPv6 (сотовая у части операторов, домашний Wi-Fi) весь IPv6-трафик
+    /// шёл МИМО VPN с российского адреса — сайты (Google и т.п.) по нему
+    /// видели Россию при «подключённом» VPN. Найдено при разборе «Gemini
+    /// не поддерживается в вашей стране».
+    private static func makeIPv6Settings(configJSON: String, excluded: [String]) -> NEIPv6Settings? {
+        let config = (try? JSONSerialization.jsonObject(with: Data(configJSON.utf8))) as? [String: Any]
+        guard let cidr = config?["inet6Addr"] as? String else { return nil }
+        let parts = cidr.split(separator: "/")
+        guard parts.count == 2, let prefix = Int(parts[1]) else { return nil }
+        let ipv6 = NEIPv6Settings(addresses: [String(parts[0])], networkPrefixLengths: [NSNumber(value: prefix)])
+        ipv6.includedRoutes = [NEIPv6Route.default()]
+        ipv6.excludedRoutes = parseIPv6ExcludedRoutes(excluded)
+        return ipv6
     }
 
     /// Добавляет в JSON-конфиг от Rust то, что знает только расширение:
@@ -205,6 +232,10 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // рассчитывать на это поведение неявно).
         let ipv4Exclude = (providerConfig["ipv4Exclude"] as? [String]) ?? []
         settings.ipv4Settings?.excludedRoutes = parseIPv4ExcludedRoutes(ipv4Exclude)
+        settings.ipv6Settings = Self.makeIPv6Settings(
+            configJSON: configJSON,
+            excluded: (providerConfig["ipv6Exclude"] as? [String]) ?? []
+        )
         settings.mtu = (providerConfig["mtu"] as? NSNumber) ?? 1500
         // excludeLocalNetworks/excludeAPNs/excludeCellularServices —
         // НЕ здесь: это свойства NEVPNProtocol (родителя
