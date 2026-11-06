@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AddNodeSheet } from "@/components/add-sheet";
 import { ManualGroup, ManualSheet, NodesFilters, NodesHeader, NodesTabEnum, SubscriptionGroup, filterNodes } from "@/components/nodes";
 import { SubscriptionSheet } from "@/components/subscription-sheet";
@@ -6,6 +6,7 @@ import { useAddNode, useManualActions, useSubscriptionActions } from "@/hooks";
 import type { useConnection, useManualServers, useSubscriptions } from "@/hooks";
 import type { Server } from "@/types";
 import { isLinux } from "@/utils/platform";
+import { canonicalProtocol } from "@/utils/protocol";
 
 type TPushToast = (text: string, kind?: "error" | "info", detail?: string) => void;
 
@@ -33,7 +34,22 @@ export function NodesScreen({ subs, manual, connection, pushToast, onPick, onBac
   const manualActions = useManualActions({ manual, connection });
 
   // при поиске или фильтре по протоколу пустые группы скрыты, а непустые раскрыты
-  const isFiltering = query.trim() !== "" || tab === NodesTabEnum.Hysteria2 || tab === NodesTabEnum.WireGuard;
+  const isFiltering = query.trim() !== "" || (tab !== NodesTabEnum.All && tab !== NodesTabEnum.Fastest);
+
+  // Набор уникальных протоколов, доступных в текущих узлах
+  const availableProtocols = useMemo(() => {
+    const set = new Set<string>();
+    for (const subscription of subs.subscriptions) {
+      for (const server of subscription.servers) {
+        set.add(canonicalProtocol(server));
+      }
+    }
+    for (const server of manual.servers) {
+      set.add(canonicalProtocol(server));
+    }
+    return set;
+  }, [subs.subscriptions, manual.servers]);
+
   const groups = subs.subscriptions
     .map((subscription) => ({ subscription, servers: filterNodes(subscription.servers, subscription.pings, query, tab) }))
     .filter((group) => !isFiltering || group.servers.length > 0);
@@ -64,7 +80,13 @@ export function NodesScreen({ subs, manual, connection, pushToast, onPick, onBac
         onRefreshAll={subs.refreshAll}
         onAdd={add.open}
       />
-      <NodesFilters query={query} onQueryChange={setQuery} tab={tab} onTabChange={setTab} />
+      <NodesFilters
+        query={query}
+        onQueryChange={setQuery}
+        tab={tab}
+        onTabChange={setTab}
+        availableProtocols={availableProtocols}
+      />
 
       <div className="scrollable nodes-list">
         {groups.length === 0 && !hasManualGroup && (

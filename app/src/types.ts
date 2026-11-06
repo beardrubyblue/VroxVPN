@@ -45,6 +45,8 @@ export interface Server {
   pin_sha256: string;
   quic: Record<string, unknown>;
   raw_uri: string;
+  // Протокол: "hysteria2" | "wireguard" | "amneziawg" | "vless" | "tuic" | "masque"
+  protocol?: string;
   // Есть — WireGuard/AmneziaWG-узел (.conf), нет — hysteria2. UI нужны
   // только параметры маскировки (есть — это AmneziaWG).
   wireguard?: { obfuscation?: Record<string, string> };

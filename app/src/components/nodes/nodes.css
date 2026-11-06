@@ -34,8 +34,13 @@
   flex: 1; background: transparent; border: none; outline: none; color: var(--fg);
   font-size: 15px; font-family: var(--font-ui);
 }
-.nodes-tabs { display: flex; gap: 6px; margin-top: 12px; }
+.nodes-tabs {
+  display: flex; gap: 6px; margin-top: 12px;
+  overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.nodes-tabs::-webkit-scrollbar { display: none; }
 .nodes-tab {
+  flex-shrink: 0; white-space: nowrap;
   padding: 8px 16px; border-radius: 999px; background: var(--bg-elev-2); color: var(--fg-muted);
   border: 1px solid var(--line); cursor: pointer; font-size: 13px; font-weight: 500;
 }

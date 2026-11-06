@@ -7,7 +7,7 @@ interface ServerFormProps {
   onDone: () => void;
 }
 
-const TEXT_PLACEHOLDER = "hysteria2://… or vpn://…\n\nor a WireGuard config:\n[Interface]\nPrivateKey = …\n[Peer]\nEndpoint = vpn.example.com:51820";
+const TEXT_PLACEHOLDER = "vless://… or hysteria2://… or tuic://… or vpn://…\n\nor a WireGuard / AmneziaWG config:\n[Interface]\nPrivateKey = …\n[Peer]\nEndpoint = vpn.example.com:51820";
 
 // Вкладка «Server»: один сервер — ссылка hysteria2:// / vpn:// или .conf
 // WireGuard/AmneziaWG. Протокол определяется автоматически.

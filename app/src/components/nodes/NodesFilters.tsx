@@ -1,21 +1,38 @@
 import { Ic } from "@/design/icons";
 import { NodesTabEnum } from "./filter-nodes";
 
-const TABS = [
+const ALL_TABS: [NodesTabEnum, string][] = [
   [NodesTabEnum.All, "All"],
   [NodesTabEnum.Fastest, "Fastest"],
   [NodesTabEnum.Hysteria2, "Hysteria2"],
+  [NodesTabEnum.AmneziaWG, "AmneziaWG"],
   [NodesTabEnum.WireGuard, "WireGuard"],
-] as const;
+  [NodesTabEnum.Vless, "VLESS"],
+  [NodesTabEnum.Tuic, "TUIC"],
+  [NodesTabEnum.Masque, "MASQUE"],
+];
 
 interface NodesFiltersProps {
   query: string;
   onQueryChange: (query: string) => void;
   tab: NodesTabEnum;
   onTabChange: (tab: NodesTabEnum) => void;
+  availableProtocols?: ReadonlySet<string>;
 }
 
-export function NodesFilters({ query, onQueryChange, tab, onTabChange }: NodesFiltersProps) {
+export function NodesFilters({
+  query,
+  onQueryChange,
+  tab,
+  onTabChange,
+  availableProtocols,
+}: NodesFiltersProps) {
+  const tabs = ALL_TABS.filter(([id]) => {
+    if (id === NodesTabEnum.All || id === NodesTabEnum.Fastest) return true;
+    if (!availableProtocols || availableProtocols.size === 0) return true;
+    return availableProtocols.has(id);
+  });
+
   return (
     <div className="nodes-head">
       <label className="nodes-search">
@@ -30,7 +47,7 @@ export function NodesFilters({ query, onQueryChange, tab, onTabChange }: NodesFi
         />
       </label>
       <div className="nodes-tabs" role="tablist">
-        {TABS.map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           <button
             key={id}
             role="tab"

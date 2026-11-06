@@ -10,8 +10,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-use vrox_core::subscription::{parse_hysteria2_uri, Server};
-use crate::wireguard::{conf_from_vpn_link, server_from_conf, VPN_LINK_PREFIX};
+use vrox_core::subscription::{
+    parse_hysteria2_uri, parse_masque_uri, parse_tuic_uri, parse_vless_uri, Server,
+};
+use crate::wireguard::{conf_from_vpn_link, is_vpn_link, server_from_conf};
 
 const FILE_NAME: &str = "manual_servers.json";
 /// Раньше здесь хранились только WireGuard-конфиги — читаем, пока новый
@@ -51,25 +53,39 @@ fn save(app: &AppHandle, servers: &[StoredServer]) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
-/// Разбор текста в узел: ссылка hysteria2://, .conf WireGuard или ссылка
-/// vpn:// (AmneziaWG из 3x-ui — внутри тот же .conf). Ошибка — человеку
-/// понятная (показывается в уведомлении).
+/// Разбор текста в узел: ссылка hysteria2://, vless://, tuic://, masque://,
+/// .conf WireGuard или ссылка vpn://, awg:// (AmneziaWG из 3x-ui). Ошибка —
+/// человеку понятная (показывается в уведомлении).
 fn parse_server(text: &str) -> Result<Server, String> {
     let text = text.trim();
     if text.starts_with("hysteria2://") {
         return parse_hysteria2_uri(text);
     }
-    let is_vpn_link = text.starts_with(VPN_LINK_PREFIX);
-    if !is_vpn_link && !text.contains("[Interface]") {
-        return Err("Paste a hysteria2:// or vpn:// link, or a WireGuard config".into());
+    if text.starts_with("vless://") {
+        return parse_vless_uri(text);
+    }
+    if text.starts_with("tuic://") {
+        return parse_tuic_uri(text);
+    }
+    if text.starts_with("masque://") {
+        return parse_masque_uri(text);
+    }
+    let is_vpn = is_vpn_link(text);
+    if !is_vpn && !text.contains("[Interface]") {
+        return Err("Paste a hysteria2, vless, tuic, masque, or vpn/WireGuard link or config".into());
     }
     // WireGuard на Linux пока не поддерживается — не даём добавить узел,
     // к которому потом нельзя подключиться
     if cfg!(target_os = "linux") {
         return Err("WireGuard is not supported on Linux yet".into());
     }
-    if is_vpn_link {
-        return server_from_conf(&conf_from_vpn_link(text)?);
+    if is_vpn {
+        let is_explicit_awg = text.starts_with("awg://") || text.starts_with("amneziawg://");
+        let mut server = server_from_conf(&conf_from_vpn_link(text)?)?;
+        if is_explicit_awg {
+            server.protocol = "amneziawg".to_string();
+        }
+        return Ok(server);
     }
     server_from_conf(text)
 }

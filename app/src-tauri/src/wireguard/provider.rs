@@ -29,9 +29,10 @@ pub fn provider_config_json(profile: &WireGuardProfile) -> Result<serde_json::Va
         .find(|address| address.contains('.'))
         .ok_or("В конфиге нет IPv4-адреса")?;
     let mtu = profile.mtu.unwrap_or(DEFAULT_MTU);
+    let protocol = if profile.obfuscation.is_empty() { "wireguard" } else { "amneziawg" };
 
     Ok(serde_json::json!({
-        "protocol": "wireguard",
+        "protocol": protocol,
         "privateKey": profile.private_key,
         "mtu": mtu,
         "obfuscation": profile.obfuscation,
@@ -70,7 +71,7 @@ mod tests {
         let conf = "[Interface]\nPrivateKey = cHJpdg==\nAddress = 10.8.0.14/24\nJc = 4\n\
             [Peer]\nPublicKey = cHVi\nPresharedKey = cHNr\nAllowedIPs = 0.0.0.0/0\nEndpoint = 192.0.2.55:51820\n";
         let json = super::provider_config_json(&parse_conf(conf).unwrap()).unwrap();
-        assert_eq!(json["protocol"], "wireguard");
+        assert_eq!(json["protocol"], "amneziawg");
         assert_eq!(json["privateKey"], "cHJpdg==");
         assert_eq!(json["mtu"], 1280);
         assert_eq!(json["obfuscation"]["jc"], "4");

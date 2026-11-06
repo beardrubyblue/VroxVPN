@@ -42,6 +42,61 @@ pub fn generate_provider_config_json(server: &Server) -> serde_json::Value {
         .next()
         .unwrap_or_else(|| server.host.clone());
 
+    let proto = server.resolved_protocol();
+    if proto == "vless" {
+        let vless = server.vless.as_ref().cloned().unwrap_or_default();
+        return serde_json::json!({
+            "protocol": "vless",
+            "server": format!("{}:{}", server_addr, server.port),
+            "uuid": vless.uuid,
+            "flow": vless.flow,
+            "security": vless.security,
+            "sni": sni,
+            "pbk": vless.pbk,
+            "sid": vless.sid,
+            "fp": vless.fp,
+            "spx": vless.spx,
+            "transport": vless.transport,
+            "path": vless.path,
+            "host": vless.host_header,
+            "inet4Addr": "100.100.100.101/30",
+            "inet6Addr": "2001::ffff:ffff:ffff:fff1/126",
+            "mtu": 1500,
+        });
+    }
+    if proto == "tuic" {
+        let tuic = server.tuic.as_ref().cloned().unwrap_or_default();
+        return serde_json::json!({
+            "protocol": "tuic",
+            "server": format!("{}:{}", server_addr, server.port),
+            "uuid": tuic.uuid,
+            "password": tuic.password,
+            "congestionControl": tuic.congestion_control,
+            "udpRelayMode": tuic.udp_relay_mode,
+            "alpn": tuic.alpn,
+            "sni": sni,
+            "disableSni": tuic.disable_sni,
+            "zeroRttHandshake": tuic.zero_rtt_handshake,
+            "inet4Addr": "100.100.100.101/30",
+            "inet6Addr": "2001::ffff:ffff:ffff:fff1/126",
+            "mtu": 1500,
+        });
+    }
+    if proto == "masque" {
+        let masque = server.masque.as_ref().cloned().unwrap_or_default();
+        return serde_json::json!({
+            "protocol": "masque",
+            "server": format!("{}:{}", server_addr, server.port),
+            "uriTemplate": masque.uri_template,
+            "authToken": masque.auth_token,
+            "alpn": masque.alpn,
+            "sni": sni,
+            "inet4Addr": "100.100.100.101/30",
+            "inet6Addr": "2001::ffff:ffff:ffff:fff1/126",
+            "mtu": 1500,
+        });
+    }
+
     // bandwidth НЕ задаём (как и в YAML, см. vrox-core config_gen/yaml.rs):
     // заявленный Rx переводит сервер hysteria2 на Brutal с потолком ровно
     // в эту цифру — тут стояло 25 mbps на iOS и 100 на macOS, и скорость
@@ -51,6 +106,7 @@ pub fn generate_provider_config_json(server: &Server) -> serde_json::Value {
     // QUIC receive windows (netunnel/quic_flow_control.go) — сервер не может
     // держать в полёте больше окна при любом congestion control.
     serde_json::json!({
+        "protocol": "hysteria2",
         "server": format!("{}:{}", server_addr, server.port),
         "auth": server.password,
         "sni": sni,
@@ -69,7 +125,6 @@ pub fn generate_provider_config_json(server: &Server) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     fn test_server() -> Server {
         Server {
@@ -82,10 +137,8 @@ mod tests {
             obfs: "salamander".into(),
             obfs_password: "obfspw".into(),
             pin_sha256: "AA:BB".into(),
-            quic: HashMap::new(),
-            raw_uri: String::new(),
-            wireguard: None,
-            manual_id: None,
+            protocol: "hysteria2".into(),
+            ..Server::default()
         }
     }
 

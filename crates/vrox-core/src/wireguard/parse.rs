@@ -62,7 +62,12 @@ pub fn parse_conf(text: &str) -> Result<WireGuardProfile, String> {
                 }
                 _ => {} // DNS, ListenPort, PostUp… — клиенту не нужны
             },
-            Section::Peer => apply_peer_key(&mut profile.peer, &key, value),
+            Section::Peer => {
+                if OBFUSCATION_KEYS.contains(&key.as_str()) {
+                    profile.obfuscation.insert(key.to_string(), value.clone());
+                }
+                apply_peer_key(&mut profile.peer, &key, value);
+            }
             Section::None => {}
         }
     }
