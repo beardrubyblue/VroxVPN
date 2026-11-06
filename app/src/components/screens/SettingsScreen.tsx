@@ -12,6 +12,8 @@ interface SettingsScreenProps {
   onRuBypassChange: (v: boolean) => void;
   killSwitch: boolean;
   onKillSwitchChange: (v: boolean) => void;
+  dpiDesync: boolean;
+  onDpiDesyncChange: (v: boolean) => void;
   connected: boolean;
   geoipLoading: boolean;
   onUpdateGeoip: () => void;
@@ -193,11 +195,16 @@ export function SettingsScreen(p: SettingsScreenProps) {
           />
         </SetGroup>
 
-        <SetGroup title="ROUTING">
+        <SetGroup title="ROUTING & ANTI-CENSORSHIP">
           <SetRow
             title="Russian services direct"
             sub="Send RU traffic outside the tunnel"
             right={<SetSwitch on={p.ruBypass} onChange={p.onRuBypassChange} disabled={p.connected} />}
+          />
+          <SetRow
+            title="DPI Desynchronization (ByeDPI)"
+            sub="Direct unthrottled YouTube & Discord via SNI split"
+            right={<SetSwitch on={p.dpiDesync} onChange={p.onDpiDesyncChange} disabled={p.connected} />}
           />
           <SetRow
             title="Russia IP database"

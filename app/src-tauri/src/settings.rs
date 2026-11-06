@@ -33,6 +33,7 @@ fn defaults() -> Map<String, Value> {
         "last_selected_server": "",
         "ru_bypass_enabled": false,
         "kill_switch_enabled": false,
+        "dpi_desync_enabled": true,
     }) else {
         unreachable!()
     };

@@ -8,7 +8,13 @@ import (
 // protocolWireGuard — значение поля "protocol" конфига для WireGuard /
 // AmneziaWG; пусто или что угодно другое — hysteria2 (исторически
 // единственный протокол, поля "protocol" в его конфиге нет).
-const protocolWireGuard = "wireguard"
+const (
+	protocolWireGuard = "wireguard"
+	protocolAmneziaWG = "amneziawg"
+	protocolVless     = "vless"
+	protocolTuic      = "tuic"
+	protocolMasque    = "masque"
+)
 
 // Tunnel — то, что Swift (PacketTunnelProvider) делает с тоннелем любого
 // протокола. gomobile экспортирует интерфейс как Obj-C протокол, так что
@@ -35,18 +41,37 @@ func Start(configJSON string) (Tunnel, error) {
 	if err := json.Unmarshal([]byte(configJSON), &head); err != nil {
 		return nil, fmt.Errorf("netunnel: bad config json: %w", err)
 	}
-	// Явные nil-проверки: typed-nil указатель, завёрнутый в интерфейс, не
-	// равен nil — Swift получил бы «успех» с мёртвым хэндлом.
-	if head.Protocol == protocolWireGuard {
+
+	switch head.Protocol {
+	case protocolWireGuard, protocolAmneziaWG:
 		handle, err := StartWireGuard(configJSON)
 		if err != nil {
 			return nil, err
 		}
 		return handle, nil
+	case protocolVless:
+		handle, err := StartVless(configJSON)
+		if err != nil {
+			return nil, err
+		}
+		return handle, nil
+	case protocolTuic:
+		handle, err := StartTuic(configJSON)
+		if err != nil {
+			return nil, err
+		}
+		return handle, nil
+	case protocolMasque:
+		handle, err := StartMasque(configJSON)
+		if err != nil {
+			return nil, err
+		}
+		return handle, nil
+	default:
+		handle, err := StartTunnel(configJSON)
+		if err != nil {
+			return nil, err
+		}
+		return handle, nil
 	}
-	handle, err := StartTunnel(configJSON)
-	if err != nil {
-		return nil, err
-	}
-	return handle, nil
 }

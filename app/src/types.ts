@@ -102,6 +102,7 @@ export interface Settings {
   last_selected_server: string;
   ru_bypass_enabled: boolean;
   kill_switch_enabled: boolean;
+  dpi_desync_enabled?: boolean;
 }
 
 // День истории трафика (Rust traffic_history::DayTraffic, файл пишет

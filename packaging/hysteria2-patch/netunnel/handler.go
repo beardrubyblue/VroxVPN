@@ -206,7 +206,7 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 			activeTCPRelays.Add(1)
 			conn := gonet.NewTCPConn(&wq, ep)
 			connID := registerConn(func() { _ = conn.Close() })
-			go relayTCP(connID, conn, directConn)
+			go relayTCPDirect(connID, conn, directConn, h.router.isDesyncEnabled(), h.router.getDesyncDomains())
 			return
 		}
 
@@ -301,6 +301,47 @@ func relayTCP(connID uint64, local net.Conn, remote io.ReadWriteCloser) {
 				// Закрываем local — оба io.Copy получат ошибку чтения/
 				// записи, цикл выйдет на следующей итерации через
 				// copyErrChan, остальную teardown-логику доделают defer'ы.
+				_ = local.Close()
+			}
+		}
+	}
+}
+
+func relayTCPDirect(connID uint64, local net.Conn, remote io.ReadWriteCloser, desyncEnabled bool, customDomains []string) {
+	defer unregisterConn(connID)
+	defer activeTCPRelays.Add(-1)
+	defer local.Close()
+	defer remote.Close()
+
+	var lastActivity atomic.Int64
+	lastActivity.Store(time.Now().UnixNano())
+
+	copyErrChan := make(chan error, 2)
+	go func() {
+		bp := copyBufPool.Get().(*[]byte)
+		var writer io.Writer = remote
+		if desyncEnabled {
+			writer = newDesyncRelayWriter(remote, customDomains)
+		}
+		_, copyErr := io.CopyBuffer(writer, &activityReader{r: local, last: &lastActivity}, *bp)
+		copyBufPool.Put(bp)
+		copyErrChan <- copyErr
+	}()
+	go func() {
+		bp := copyBufPool.Get().(*[]byte)
+		_, copyErr := io.CopyBuffer(local, &activityReader{r: remote, last: &lastActivity}, *bp)
+		copyBufPool.Put(bp)
+		copyErrChan <- copyErr
+	}()
+
+	idleTicker := time.NewTicker(10 * time.Second)
+	defer idleTicker.Stop()
+	for {
+		select {
+		case <-copyErrChan:
+			return
+		case <-idleTicker.C:
+			if time.Since(time.Unix(0, lastActivity.Load())) > tcpIdleTimeout {
 				_ = local.Close()
 			}
 		}

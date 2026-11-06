@@ -123,6 +123,12 @@ pub async fn spawn_client(
             provider_config["ruDomains"] = serde_json::to_value(ru_domains).unwrap_or_default();
         }
     }
+    let settings = crate::settings::load(app);
+    let dpi_desync = settings
+        .get("dpi_desync_enabled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    provider_config["dpiDesync"] = serde_json::json!(dpi_desync);
     // корпоративная сеть Texstor — автоматически, только на узле Texstor
     // Corp (на других узлах её адресов нет, см. config_gen/corp.rs)
     if config_gen::corp::is_corp_node(server) {

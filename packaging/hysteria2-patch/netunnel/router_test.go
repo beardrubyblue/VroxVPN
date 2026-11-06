@@ -20,7 +20,7 @@ func TestRouterCIDRMatching(t *testing.T) {
 		"yandex.ru",
 	}
 
-	r := newRURouter(cidrs, domains)
+	r := newRURouter(cidrs, domains, false, nil)
 	if r == nil {
 		t.Fatal("expected router to be non-nil")
 	}
@@ -52,7 +52,7 @@ func TestRouterCIDRMatching(t *testing.T) {
 
 func TestRouterDNSObservation(t *testing.T) {
 	domains := []string{"kinopoisk.ru", "sberbank.ru"}
-	r := newRURouter(nil, domains)
+	r := newRURouter(nil, domains, false, nil)
 
 	testIP := "198.51.100.42" // Произвольный внешний IP CDN
 	addr := netip.MustParseAddr(testIP)
@@ -86,7 +86,7 @@ func TestRouterDNSObservation(t *testing.T) {
 
 func TestDomainMatching(t *testing.T) {
 	domains := []string{"yandex.ru", "sber.ru"}
-	r := newRURouter(nil, domains)
+	r := newRURouter(nil, domains, false, nil)
 
 	if !r.domains.matchesDomain("yandex.ru") {
 		t.Error("expected yandex.ru to match")
@@ -107,7 +107,7 @@ func TestDomainMatching(t *testing.T) {
 
 func TestRouterDNSCachePruning(t *testing.T) {
 	domains := []string{"example.ru"}
-	r := newRURouter(nil, domains)
+	r := newRURouter(nil, domains, false, nil)
 
 	// Добавляем 1050 фиктивных IP в кэш
 	r.domains.mu.Lock()
@@ -144,5 +144,24 @@ func TestRouterDNSCachePruning(t *testing.T) {
 	// Было 1050 + 1, но 600 просроченных должны были удалиться -> осталось <= 451
 	if cacheLen > 500 {
 		t.Errorf("expected pruned cache to be <= 500 entries, got %d", cacheLen)
+	}
+}
+
+func TestRouterDpiDesyncEnablesTargetDomains(t *testing.T) {
+	r := newRURouter(nil, nil, true, []string{"mycustomsite.org"})
+	if !r.isDesyncEnabled() {
+		t.Fatal("expected isDesyncEnabled to be true")
+	}
+	if !r.domains.matchesDomain("rr1---sn-4g5ednks.googlevideo.com") {
+		t.Error("expected googlevideo.com to match")
+	}
+	if !r.domains.matchesDomain("discord.gg") {
+		t.Error("expected discord.gg to match")
+	}
+	if !r.domains.matchesDomain("sub.mycustomsite.org") {
+		t.Error("expected mycustomsite.org to match")
+	}
+	if r.domains.matchesDomain("anthropic.com") {
+		t.Error("expected anthropic.com to NOT match")
 	}
 }

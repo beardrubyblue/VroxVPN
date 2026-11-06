@@ -21,6 +21,7 @@ export function useAppBootstrap({ settings, subs, manual, setSelectedServer }: U
       const saved = await invoke<Settings>("get_settings");
       settings.setRuBypass(saved.ru_bypass_enabled);
       settings.setKillSwitch(saved.kill_switch_enabled);
+      settings.setDpiDesync(saved.dpi_desync_enabled ?? true);
       const [subscriptionServers, manualServers] = await Promise.all([
         subs.loadFromMetas(saved.subscriptions ?? []),
         manual.load(),

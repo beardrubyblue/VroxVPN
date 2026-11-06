@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 export function useSettings() {
   const [ruBypass, setRuBypass] = useState(false);
   const [killSwitch, setKillSwitch] = useState(false);
+  const [dpiDesync, setDpiDesync] = useState(true);
 
   async function onRuBypassChange(checked: boolean) {
     setRuBypass(checked);
@@ -15,5 +16,20 @@ export function useSettings() {
     await invoke("set_setting", { key: "kill_switch_enabled", value: checked });
   }
 
-  return { ruBypass, setRuBypass, killSwitch, setKillSwitch, onRuBypassChange, onKillSwitchChange };
+  async function onDpiDesyncChange(checked: boolean) {
+    setDpiDesync(checked);
+    await invoke("set_setting", { key: "dpi_desync_enabled", value: checked });
+  }
+
+  return {
+    ruBypass,
+    setRuBypass,
+    killSwitch,
+    setKillSwitch,
+    dpiDesync,
+    setDpiDesync,
+    onRuBypassChange,
+    onKillSwitchChange,
+    onDpiDesyncChange,
+  };
 }

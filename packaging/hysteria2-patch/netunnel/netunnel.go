@@ -131,6 +131,10 @@ type Config struct {
 	// Smart Routing (обход VPN внутри Go-движка).
 	RUCIDRs   []string `json:"ruCIDRs,omitempty"`
 	RUDomains []string `json:"ruDomains,omitempty"`
+
+	// DpiDesync включает локальную десинхронизацию DPI (ByeDPI split-at-SNI).
+	DpiDesync     bool     `json:"dpiDesync,omitempty"`
+	DesyncDomains []string `json:"desyncDomains,omitempty"`
 }
 
 type ObfsConfig struct {
@@ -471,9 +475,80 @@ func StartTunnel(configJSON string) (*TunnelHandle, error) {
 		return nil, errors.New("netunnel: hysteria client: таймаут 20с — зависание ДО QUIC-хендшейка (ConnFactory/net.ListenUDP?), не сетевая проблема на уровне QUIC")
 	}
 
-	inet4, err := netip.ParsePrefix(cfg.Inet4Addr)
+	return startGenericTunnel(&cfg, hyClient, hyConfig)
+}
+
+// StartVless поднимает тоннель по протоколу VLESS XTLS-Reality.
+func StartVless(configJSON string) (*TunnelHandle, error) {
+	var vCfg VlessConfig
+	if err := json.Unmarshal([]byte(configJSON), &vCfg); err != nil {
+		return nil, fmt.Errorf("netunnel: bad vless config: %w", err)
+	}
+	vClient, err := newVlessClient(&vCfg)
 	if err != nil {
-		_ = hyClient.Close()
+		return nil, fmt.Errorf("netunnel: vless client: %w", err)
+	}
+
+	cfg := Config{MemoryConstrained: true}
+	_ = json.Unmarshal([]byte(configJSON), &cfg)
+	if cfg.MemoryConstrained {
+		applyMemoryTuning()
+	}
+	applyRelayLimits(&cfg)
+
+	return startGenericTunnel(&cfg, vClient, nil)
+}
+
+// StartTuic поднимает тоннель по протоколу TUIC v5.
+func StartTuic(configJSON string) (*TunnelHandle, error) {
+	var tCfg TuicConfig
+	if err := json.Unmarshal([]byte(configJSON), &tCfg); err != nil {
+		return nil, fmt.Errorf("netunnel: bad tuic config: %w", err)
+	}
+	tClient, err := newTuicClient(&tCfg)
+	if err != nil {
+		return nil, fmt.Errorf("netunnel: tuic client: %w", err)
+	}
+
+	cfg := Config{MemoryConstrained: true}
+	_ = json.Unmarshal([]byte(configJSON), &cfg)
+	if cfg.MemoryConstrained {
+		applyMemoryTuning()
+	}
+	applyRelayLimits(&cfg)
+
+	return startGenericTunnel(&cfg, tClient, nil)
+}
+
+// StartMasque поднимает тоннель по протоколу MASQUE (RFC 9298).
+func StartMasque(configJSON string) (*TunnelHandle, error) {
+	var mCfg MasqueConfig
+	if err := json.Unmarshal([]byte(configJSON), &mCfg); err != nil {
+		return nil, fmt.Errorf("netunnel: bad masque config: %w", err)
+	}
+	mClient, err := newMasqueClient(&mCfg)
+	if err != nil {
+		return nil, fmt.Errorf("netunnel: masque client: %w", err)
+	}
+
+	cfg := Config{MemoryConstrained: true}
+	_ = json.Unmarshal([]byte(configJSON), &cfg)
+	if cfg.MemoryConstrained {
+		applyMemoryTuning()
+	}
+	applyRelayLimits(&cfg)
+
+	return startGenericTunnel(&cfg, mClient, nil)
+}
+
+func startGenericTunnel(cfg *Config, outboundClient client.Client, hyConfig *client.Config) (*TunnelHandle, error) {
+	inet4Addr := cfg.Inet4Addr
+	if inet4Addr == "" {
+		inet4Addr = "100.100.100.101/30"
+	}
+	inet4, err := netip.ParsePrefix(inet4Addr)
+	if err != nil {
+		_ = outboundClient.Close()
 		return nil, fmt.Errorf("netunnel: bad inet4Addr: %w", err)
 	}
 	var inet6 netip.Prefix
@@ -481,7 +556,7 @@ func StartTunnel(configJSON string) (*TunnelHandle, error) {
 	if cfg.Inet6Addr != "" {
 		inet6, err = netip.ParsePrefix(cfg.Inet6Addr)
 		if err != nil {
-			_ = hyClient.Close()
+			_ = outboundClient.Close()
 			return nil, fmt.Errorf("netunnel: bad inet6Addr: %w", err)
 		}
 		hasInet6 = true
@@ -498,41 +573,24 @@ func StartTunnel(configJSON string) (*TunnelHandle, error) {
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
 	if err := netStack.CreateNIC(nicID, vtun.ep); err != nil {
-		_ = hyClient.Close()
+		_ = outboundClient.Close()
 		return nil, fmt.Errorf("netunnel: create NIC: %s", err)
 	}
-	// promiscuous + spoofing: NIC должен принимать и отправлять пакеты с
-	// адресами, которые не совпадают с его собственным — у нас точка-
-	// точка "тоннель в одно лицо", через этот единственный NIC идёт
-	// трафик к ЛЮБЫМ адресам назначения в интернете, не только к
-	// собственному IP интерфейса (как было бы у обычной NIC с реальным
-	// соседом по L2).
 	if err := netStack.SetPromiscuousMode(nicID, true); err != nil {
-		_ = hyClient.Close()
+		_ = outboundClient.Close()
 		return nil, fmt.Errorf("netunnel: set promiscuous mode: %s", err)
 	}
 	if err := netStack.SetSpoofing(nicID, true); err != nil {
-		_ = hyClient.Close()
+		_ = outboundClient.Close()
 		return nil, fmt.Errorf("netunnel: set spoofing: %s", err)
 	}
 
-	// gVisor по умолчанию авто-тюнит TCP-буфера ВВЕРХ под наблюдаемый
-	// throughput/RTT — у настоящего сайта десятки параллельных TCP-
-	// соединений (HTML/CSS/JS/картинки/аналитика), и без явного потолка
-	// суммарная память легко улетает за бюджет iOS NE (~50МБ, см.
-	// init() выше). 256 КиБ на соединение — компромисс: достаточно для
-	// нормального throughput на одно соединение, но не даёт 30+
-	// соединениям растащить память бесконтрольно. Min/Default — то, что
-	// у gVisor стоит по умолчанию само (не трогаем нижнюю границу).
-	// Max 64 КиБ (было 256 КиБ): gVisor авто-тюнит TCP-буфера ВВЕРХ под
-	// throughput и НЕ сжимает обратно — при 64 TCP relay × 128 КиБ
-	// (send+receive max) = 8 МиБ потолок, вместо прежних 32 МиБ.
 	for _, opt := range []tcpip.SettableTransportProtocolOption{
 		&tcpip.TCPReceiveBufferSizeRangeOption{Min: 4 << 10, Default: 16 << 10, Max: 64 << 10},
 		&tcpip.TCPSendBufferSizeRangeOption{Min: 4 << 10, Default: 16 << 10, Max: 64 << 10},
 	} {
 		if err := netStack.SetTransportProtocolOption(tcp.ProtocolNumber, opt); err != nil {
-			_ = hyClient.Close()
+			_ = outboundClient.Close()
 			return nil, fmt.Errorf("netunnel: set tcp buffer option: %s", err)
 		}
 	}
@@ -541,7 +599,7 @@ func StartTunnel(configJSON string) (*TunnelHandle, error) {
 		Protocol:          ipv4.ProtocolNumber,
 		AddressWithPrefix: tcpip.AddrFromSlice(inet4.Addr().AsSlice()).WithPrefix(),
 	}, stack.AddressProperties{}); err != nil {
-		_ = hyClient.Close()
+		_ = outboundClient.Close()
 		return nil, fmt.Errorf("netunnel: add IPv4 address: %s", err)
 	}
 	routes := []tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: nicID}}
@@ -550,7 +608,7 @@ func StartTunnel(configJSON string) (*TunnelHandle, error) {
 			Protocol:          ipv6.ProtocolNumber,
 			AddressWithPrefix: tcpip.AddrFromSlice(inet6.Addr().AsSlice()).WithPrefix(),
 		}, stack.AddressProperties{}); err != nil {
-			_ = hyClient.Close()
+			_ = outboundClient.Close()
 			return nil, fmt.Errorf("netunnel: add IPv6 address: %s", err)
 		}
 		routes = append(routes, tcpip.Route{Destination: header.IPv6EmptySubnet, NIC: nicID})
@@ -563,8 +621,8 @@ func StartTunnel(configJSON string) (*TunnelHandle, error) {
 		hyConfig:          hyConfig,
 		obfsType:          cfg.Obfs.Type,
 		obfsPassword:      cfg.Obfs.Salamander.Password,
-		client:            hyClient,
-		router:            newRURouter(cfg.RUCIDRs, cfg.RUDomains),
+		client:            outboundClient,
+		router:            newRURouter(cfg.RUCIDRs, cfg.RUDomains, cfg.DpiDesync, cfg.DesyncDomains),
 		stopMemoryReclaim: make(chan struct{}),
 		stopHistory:       make(chan struct{}),
 	}
@@ -578,12 +636,12 @@ func StartTunnel(configJSON string) (*TunnelHandle, error) {
 	udpForwarder := udp.NewForwarder(netStack, udpForwarderHandler(handle))
 	netStack.SetTransportProtocolHandler(udp.ProtocolNumber, udpForwarder.HandlePacket)
 
-	// Механизмы экономии памяти — только под iOS jetsam; без него они
-	// рвали живые соединения (см. Config.MemoryConstrained).
 	if cfg.MemoryConstrained {
 		go handle.reclaimMemoryPeriodically()
 		go handle.evictUnderMemoryPressurePeriodically()
-		go handle.reconnectPeriodically()
+		if hyConfig != nil {
+			go handle.reconnectPeriodically()
+		}
 	}
 	return handle, nil
 }

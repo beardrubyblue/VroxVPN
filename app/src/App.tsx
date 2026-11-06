@@ -91,6 +91,8 @@ function App() {
           onRuBypassChange={settings.onRuBypassChange}
           killSwitch={settings.killSwitch}
           onKillSwitchChange={settings.onKillSwitchChange}
+          dpiDesync={settings.dpiDesync}
+          onDpiDesyncChange={settings.onDpiDesyncChange}
           connected={connection.status.connected}
           geoipLoading={geo.geoipLoading}
           onUpdateGeoip={geo.updateGeoip}

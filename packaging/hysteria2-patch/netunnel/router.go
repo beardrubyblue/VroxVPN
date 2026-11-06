@@ -21,6 +21,9 @@ type ruRouter struct {
 
 	// Доменный матчер и кэш DNS-ответов по TTL.
 	domains *domainMatcher
+
+	desyncEnabled bool
+	desyncDomains []string
 }
 
 type domainMatcher struct {
@@ -29,22 +32,36 @@ type domainMatcher struct {
 	directIPs map[string]time.Time // IP -> время истечения
 }
 
-func newRURouter(cidrs []string, domains []string) *ruRouter {
-	if len(cidrs) == 0 && len(domains) == 0 {
+func newRURouter(cidrs []string, domains []string, desyncEnabled bool, desyncDomains []string) *ruRouter {
+	if len(cidrs) == 0 && len(domains) == 0 && !desyncEnabled {
 		return nil
 	}
 
 	r := &ruRouter{
 		domains: &domainMatcher{
-			suffixes:  make(map[string]struct{}, len(domains)),
+			suffixes:  make(map[string]struct{}, len(domains)+len(defaultDesyncDomains)+len(desyncDomains)),
 			directIPs: make(map[string]time.Time),
 		},
+		desyncEnabled: desyncEnabled,
+		desyncDomains: desyncDomains,
 	}
 
 	for _, d := range domains {
 		d = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(d), "."))
 		if d != "" {
 			r.domains.suffixes[d] = struct{}{}
+		}
+	}
+
+	if desyncEnabled {
+		for _, d := range defaultDesyncDomains {
+			r.domains.suffixes[d] = struct{}{}
+		}
+		for _, d := range desyncDomains {
+			d = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(d), "."))
+			if d != "" {
+				r.domains.suffixes[d] = struct{}{}
+			}
 		}
 	}
 
@@ -95,6 +112,17 @@ func (r *ruRouter) isDirect(ip netip.Addr) bool {
 	}
 
 	return false
+}
+
+func (r *ruRouter) isDesyncEnabled() bool {
+	return r != nil && r.desyncEnabled
+}
+
+func (r *ruRouter) getDesyncDomains() []string {
+	if r == nil {
+		return nil
+	}
+	return r.desyncDomains
 }
 
 func (d *domainMatcher) matchesDomain(name string) bool {
