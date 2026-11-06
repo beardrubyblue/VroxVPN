@@ -2,12 +2,17 @@
 
 package netunnel
 
-import "net"
+import (
+	"net"
+	"time"
+)
 
 func (r *ruRouter) dialDirect(network, address string) (net.Conn, error) {
-	return net.Dial(network, address)
+	d := net.Dialer{Timeout: 10 * time.Second}
+	return d.Dial(network, address)
 }
 
 func (r *ruRouter) dialDirectUDP(address string) (net.Conn, error) {
-	return net.Dial("udp", address)
+	d := net.Dialer{Timeout: 10 * time.Second}
+	return d.Dial("udp", address)
 }

@@ -17,12 +17,13 @@ echo "  Сборка vrox.vpn hysteria2-fork"
 echo "  upstream: ${UPSTREAM_TAG}, патч ревизия: ${PATCH_REVISION}"
 echo "═══════════════════════════════════"
 
-rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR"
-git clone --depth 1 https://github.com/apernet/hysteria.git "$BUILD_DIR/hysteria"
+if [ ! -d "$BUILD_DIR/hysteria/.git" ]; then
+    mkdir -p "$BUILD_DIR"
+    git clone --depth 1 --branch "$UPSTREAM_TAG" https://github.com/apernet/hysteria.git "$BUILD_DIR/hysteria"
+fi
 cd "$BUILD_DIR/hysteria"
-git fetch --depth 1 origin tag "$UPSTREAM_TAG"
-git checkout "$UPSTREAM_TAG"
+git checkout -f "$UPSTREAM_TAG" 2>/dev/null || true
+git clean -fd
 
 git apply --include="app/cmd/client.go" "$SCRIPT_DIR/direct-domains.patch"
 git apply --include="app/internal/tun/server.go" "$SCRIPT_DIR/direct-domains.patch"

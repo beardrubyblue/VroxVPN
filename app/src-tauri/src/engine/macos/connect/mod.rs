@@ -101,10 +101,12 @@ pub async fn spawn_client(
 ) -> Result<(ConnectionHandle, String), String> {
     // config_gen-вызовам нужен &AppHandle (geoip/geosite) — считаем их
     // ДО перехода на blocking-поток, не внутри него.
-    // На macOS/iOS RU-обход перенесён внутрь Go-движка (In-Tunnel Smart Routing),
+    // На macOS/iOS для Hysteria2 RU-обход перенесён внутрь Go-движка (In-Tunnel Smart Routing),
     // чтобы обеспечить честный fail-closed kill switch и не перегружать системные
     // маршруты Apple тысячами записей. В excludedRoutes ядра передаём только base (сервер + LAN).
-    let mut excluded = config_gen::generate_excluded_routes(app, server, false)?;
+    // Для импортированных WireGuard-профилей (где нет netunnel TCP/UDP proxy) сохраняем excludedRoutes.
+    let is_wg = server.wireguard.is_some();
+    let mut excluded = config_gen::generate_excluded_routes(app, server, if is_wg { ru_bypass } else { false })?;
     if let Some(profile) = &server.wireguard {
         crate::wireguard::provider::keep_tunnel_subnet(&mut excluded, profile);
     }

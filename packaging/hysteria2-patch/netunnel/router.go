@@ -130,6 +130,19 @@ func (r *ruRouter) observeDNSResponse(payload []byte) {
 	now := time.Now()
 	r.domains.mu.Lock()
 	defer r.domains.mu.Unlock()
+
+	// Защита от переполнения памяти при долгой работе (iOS jetsam / macOS)
+	if len(r.domains.directIPs) > 1024 {
+		for k, exp := range r.domains.directIPs {
+			if now.After(exp) {
+				delete(r.domains.directIPs, k)
+			}
+		}
+		if len(r.domains.directIPs) > 2048 {
+			r.domains.directIPs = make(map[string]time.Time)
+		}
+	}
+
 	for _, rr := range msg.Answer {
 		var ip net.IP
 		var ttl uint32

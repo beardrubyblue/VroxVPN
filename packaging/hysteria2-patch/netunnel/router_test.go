@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/miekg/dns"
 )
@@ -101,5 +102,47 @@ func TestDomainMatching(t *testing.T) {
 	}
 	if r.domains.matchesDomain("anthropic.com") {
 		t.Error("expected anthropic.com to NOT match")
+	}
+}
+
+func TestRouterDNSCachePruning(t *testing.T) {
+	domains := []string{"example.ru"}
+	r := newRURouter(nil, domains)
+
+	// Добавляем 1050 фиктивных IP в кэш
+	r.domains.mu.Lock()
+	now := time.Now()
+	for i := 0; i < 1050; i++ {
+		ip := net.IPv4(10, 0, byte(i/256), byte(i%256)).String()
+		// Первые 600 просрочены, остальные валидны
+		if i < 600 {
+			r.domains.directIPs[ip] = now.Add(-10 * time.Second)
+		} else {
+			r.domains.directIPs[ip] = now.Add(120 * time.Second)
+		}
+	}
+	r.domains.mu.Unlock()
+
+	// Вызываем observeDNSResponse для нового ответа — это должно запустить прунинг
+	msg := new(dns.Msg)
+	msg.SetQuestion("test.example.ru.", dns.TypeA)
+	msg.Response = true
+	msg.Answer = append(msg.Answer, &dns.A{
+		Hdr: dns.RR_Header{Name: "test.example.ru.", Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+		A:   net.ParseIP("192.0.2.1").To4(),
+	})
+	payload, err := msg.Pack()
+	if err != nil {
+		t.Fatalf("failed to pack dns msg: %v", err)
+	}
+	r.observeDNSResponse(payload)
+
+	r.domains.mu.RLock()
+	cacheLen := len(r.domains.directIPs)
+	r.domains.mu.RUnlock()
+
+	// Было 1050 + 1, но 600 просроченных должны были удалиться -> осталось <= 451
+	if cacheLen > 500 {
+		t.Errorf("expected pruned cache to be <= 500 entries, got %d", cacheLen)
 	}
 }
