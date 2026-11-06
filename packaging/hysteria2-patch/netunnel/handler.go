@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -182,7 +183,32 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 		}
 
 		id := r.ID()
+		destIP, _ := netip.ParseAddr(id.LocalAddress.String())
 		reqAddr := net.JoinHostPort(id.LocalAddress.String(), strconv.Itoa(int(id.LocalPort)))
+
+		// In-Tunnel Smart Routing: если целевой IP российский (по GeoIP или по DNS-кэшу ru_domains),
+		// выпускаем напрямую через физический интерфейс.
+		if h.router != nil && h.router.isDirect(destIP) {
+			directConn, err := h.router.dialDirect("tcp", reqAddr)
+			if err != nil {
+				r.Complete(true)
+				return
+			}
+			var wq waiter.Queue
+			ep, tcpErr := r.CreateEndpoint(&wq)
+			if tcpErr != nil {
+				r.Complete(true)
+				_ = directConn.Close()
+				return
+			}
+			r.Complete(false)
+
+			activeTCPRelays.Add(1)
+			conn := gonet.NewTCPConn(&wq, ep)
+			connID := registerConn(func() { _ = conn.Close() })
+			go relayTCP(connID, conn, directConn)
+			return
+		}
 
 		hyConn, err := h.getClient().TCP(reqAddr)
 		if err != nil {
@@ -288,7 +314,9 @@ func udpForwarderHandler(h *TunnelHandle) func(*udp.ForwarderRequest) bool {
 		}
 
 		id := r.ID()
+		destIP, _ := netip.ParseAddr(id.LocalAddress.String())
 		reqAddr := net.JoinHostPort(id.LocalAddress.String(), strconv.Itoa(int(id.LocalPort)))
+		isDNS := id.LocalPort == 53
 
 		var wq waiter.Queue
 		ep, tcpErr := r.CreateEndpoint(&wq)
@@ -296,6 +324,19 @@ func udpForwarderHandler(h *TunnelHandle) func(*udp.ForwarderRequest) bool {
 			return false
 		}
 		local := gonet.NewUDPConn(&wq, ep)
+
+		// Российский UDP (не DNS): выпускаем напрямую через физический интерфейс
+		if h.router != nil && !isDNS && h.router.isDirect(destIP) {
+			directConn, err := h.router.dialDirectUDP(reqAddr)
+			if err != nil {
+				_ = local.Close()
+				return false
+			}
+			activeUDPRelays.Add(1)
+			connID := registerConn(func() { _ = local.Close() })
+			go relayDirectUDP(connID, local, directConn)
+			return true
+		}
 
 		rc, err := h.getClient().UDP()
 		if err != nil {
@@ -307,12 +348,12 @@ func udpForwarderHandler(h *TunnelHandle) func(*udp.ForwarderRequest) bool {
 
 		activeUDPRelays.Add(1)
 		connID := registerConn(func() { _ = local.Close() })
-		go relayUDP(connID, local, rc, reqAddr)
+		go relayUDP(connID, local, rc, reqAddr, h.router, isDNS)
 		return true
 	}
 }
 
-func relayUDP(connID uint64, local net.Conn, remote client.HyUDPConn, reqAddr string) {
+func relayUDP(connID uint64, local net.Conn, remote client.HyUDPConn, reqAddr string, router *ruRouter, isDNS bool) {
 	defer unregisterConn(connID)
 	defer activeUDPRelays.Add(-1)
 	defer local.Close()
@@ -358,8 +399,58 @@ func relayUDP(connID uint64, local net.Conn, remote client.HyUDPConn, reqAddr st
 				copyErrChan <- err
 				return
 			}
+			if isDNS && router != nil {
+				router.observeDNSResponse(bs)
+			}
+			_ = local.SetWriteDeadline(time.Now().Add(udpIdleTimeout))
 			if _, writeErr := local.Write(bs); writeErr != nil {
 				copyErrChan <- writeErr
+				return
+			}
+		}
+	}()
+	<-copyErrChan
+}
+
+func relayDirectUDP(connID uint64, local net.Conn, remote net.Conn) {
+	defer unregisterConn(connID)
+	defer activeUDPRelays.Add(-1)
+	defer local.Close()
+	defer remote.Close()
+
+	copyErrChan := make(chan error, 2)
+	go func() {
+		bp := udpBufPool.Get().(*[]byte)
+		defer udpBufPool.Put(bp)
+		buf := *bp
+		for {
+			_ = local.SetReadDeadline(time.Now().Add(udpIdleTimeout))
+			n, err := local.Read(buf)
+			if err != nil {
+				copyErrChan <- err
+				return
+			}
+			_ = remote.SetWriteDeadline(time.Now().Add(udpIdleTimeout))
+			if _, sendErr := remote.Write(buf[:n]); sendErr != nil {
+				copyErrChan <- sendErr
+				return
+			}
+		}
+	}()
+	go func() {
+		bp := udpBufPool.Get().(*[]byte)
+		defer udpBufPool.Put(bp)
+		buf := *bp
+		for {
+			_ = remote.SetReadDeadline(time.Now().Add(udpIdleTimeout))
+			n, err := remote.Read(buf)
+			if err != nil {
+				copyErrChan <- err
+				return
+			}
+			_ = local.SetWriteDeadline(time.Now().Add(udpIdleTimeout))
+			if _, sendErr := local.Write(buf[:n]); sendErr != nil {
+				copyErrChan <- sendErr
 				return
 			}
 		}

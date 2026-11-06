@@ -126,6 +126,11 @@ type Config struct {
 	// HistoryPath — файл истории трафика по дням в App Group (history.go);
 	// выставляет Swift. Пусто — история не пишется.
 	HistoryPath string `json:"historyPath,omitempty"`
+
+	// RUCIDRs и RUDomains — списки российских сетей и доменов для In-Tunnel
+	// Smart Routing (обход VPN внутри Go-движка).
+	RUCIDRs   []string `json:"ruCIDRs,omitempty"`
+	RUDomains []string `json:"ruDomains,omitempty"`
 }
 
 type ObfsConfig struct {
@@ -158,6 +163,7 @@ type TunnelHandle struct {
 	vtun     *virtualTun
 	stack    *stack.Stack
 	hyConfig *client.Config // для периодического реконнекта
+	router   *ruRouter
 
 	obfsType     string // для пересоздания ConnFactory при реконнекте
 	obfsPassword string
@@ -558,6 +564,7 @@ func StartTunnel(configJSON string) (*TunnelHandle, error) {
 		obfsType:          cfg.Obfs.Type,
 		obfsPassword:      cfg.Obfs.Salamander.Password,
 		client:            hyClient,
+		router:            newRURouter(cfg.RUCIDRs, cfg.RUDomains),
 		stopMemoryReclaim: make(chan struct{}),
 		stopHistory:       make(chan struct{}),
 	}

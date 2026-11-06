@@ -101,7 +101,10 @@ pub async fn spawn_client(
 ) -> Result<(ConnectionHandle, String), String> {
     // config_gen-вызовам нужен &AppHandle (geoip/geosite) — считаем их
     // ДО перехода на blocking-поток, не внутри него.
-    let mut excluded = config_gen::generate_excluded_routes(app, server, ru_bypass)?;
+    // На macOS/iOS RU-обход перенесён внутрь Go-движка (In-Tunnel Smart Routing),
+    // чтобы обеспечить честный fail-closed kill switch и не перегружать системные
+    // маршруты Apple тысячами записей. В excludedRoutes ядра передаём только base (сервер + LAN).
+    let mut excluded = config_gen::generate_excluded_routes(app, server, false)?;
     if let Some(profile) = &server.wireguard {
         crate::wireguard::provider::keep_tunnel_subnet(&mut excluded, profile);
     }
@@ -110,6 +113,14 @@ pub async fn spawn_client(
         Some(profile) => crate::wireguard::provider::provider_config_json(profile)?,
         None => config_gen::generate_provider_config_json(server),
     };
+    if ru_bypass {
+        if let Ok(dirs) = crate::bypass::dirs(app) {
+            let (ru_ipv4, _ru_ipv6) = vrox_core::bypass::load_ru_cidrs(&dirs);
+            let ru_domains = vrox_core::bypass::load_ru_domains(&dirs);
+            provider_config["ruCIDRs"] = serde_json::to_value(ru_ipv4).unwrap_or_default();
+            provider_config["ruDomains"] = serde_json::to_value(ru_domains).unwrap_or_default();
+        }
+    }
     // корпоративная сеть Texstor — автоматически, только на узле Texstor
     // Corp (на других узлах её адресов нет, см. config_gen/corp.rs)
     if config_gen::corp::is_corp_node(server) {
