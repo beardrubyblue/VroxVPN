@@ -90,6 +90,7 @@ targets:
         # <dict/> (проверено вживую несколько раз подряд). Это поле
         # Tauri сам сюда вписал при `tauri ios init` — переопределяем.
         CODE_SIGN_ENTITLEMENTS: app_iOS/app_iOS.entitlements
+        DEVELOPMENT_TEAM: QRZT5R3Q28
         ENABLE_BITCODE: false
         ARCHS: [arm64]
         VALID_ARCHS: arm64 
@@ -115,8 +116,9 @@ targets:
         # `xcodegen generate` молча откатывал обратно на Manual — поэтому
         # настройка живёт здесь. Release не трогаем.
         debug:
-          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: "Apple Development"
+          PROVISIONING_PROFILE_SPECIFIER: "Dev vrox.vpn Apple Store"
     dependencies:
       - framework: libapp.a
         embed: false
@@ -188,8 +190,9 @@ targets:
           CODE_SIGN_IDENTITY: "Apple Distribution"
           PROVISIONING_PROFILE_SPECIFIER: "vrox.vpn tunnel iOS App Store"
         debug:
-          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: "Apple Development"
+          PROVISIONING_PROFILE_SPECIFIER: "Dev vrox.vpn tunnel Apple Store"
     dependencies:
       - framework: ../../../../ios/Frameworks/GoNetunnel.xcframework
         embed: false
