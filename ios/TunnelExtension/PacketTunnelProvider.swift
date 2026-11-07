@@ -120,10 +120,13 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     private static func makeDNSSettings(configJSON: String) -> NEDNSSettings {
         let config = (try? JSONSerialization.jsonObject(with: Data(configJSON.utf8))) as? [String: Any]
         let servers = (config?["dnsServers"] as? [String]) ?? ["1.1.1.1", "1.0.0.1"]
-        let url = (config?["dnsURL"] as? String) ?? "https://cloudflare-dns.com/dns-query"
-        let dns = NEDNSOverHTTPSSettings(servers: servers)
-        dns.serverURL = URL(string: url)
-        return dns
+        let url = config?["dnsURL"] as? String
+        if let url, let serverURL = URL(string: url), !url.isEmpty {
+            let doh = NEDNSOverHTTPSSettings(servers: servers)
+            doh.serverURL = serverURL
+            return doh
+        }
+        return NEDNSSettings(servers: servers)
     }
 
     /// IPv6 в тоннель — только если в конфиге есть `inet6Addr` (hysteria2,

@@ -713,13 +713,18 @@ func (h *TunnelHandle) reclaimMemoryPeriodically() {
 // WritePacket — пакет ОТ Swift (NEPacketTunnelFlow.readPackets), отдаём
 // в gVisor stack как будто он пришёл из настоящего TUN.
 func (h *TunnelHandle) WritePacket(pkt []byte) error {
+	atomic.AddUint64(&h.txBytes, uint64(len(pkt)))
 	return h.vtun.deliverInbound(pkt)
 }
 
 // ReadPacket — блокируется до следующего пакета, который gVisor stack
 // хочет отправить К Swift (NEPacketTunnelFlow.writePackets), либо до Stop().
 func (h *TunnelHandle) ReadPacket() ([]byte, error) {
-	return h.vtun.takeOutbound()
+	pkt, err := h.vtun.takeOutbound()
+	if err == nil {
+		atomic.AddUint64(&h.rxBytes, uint64(len(pkt)))
+	}
+	return pkt, err
 }
 
 // GetStats — снимок суммарного трафика с начала жизни хендла, в виде
