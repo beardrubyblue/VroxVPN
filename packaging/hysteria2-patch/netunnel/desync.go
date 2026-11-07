@@ -9,17 +9,11 @@ import (
 
 // defaultDesyncDomains — домены, подвергающиеся замедлению/блокировке ТСПУ по SNI,
 // для которых локальная десинхронизация (split-at-SNI) даёт прямой доступ
-// без проксирования через VPS.
+// без проксирования через VPS (Discord и сервисы без привязки IP к сессии).
+// YouTube идёт через туннель: Google защищает потоки videoplayback криптографической
+// привязкой IP (IP mismatch между metadata и media вызывает 403 Forbidden).
+// Внутри туннеля Hysteria 2 / WireGuard трафик зашифрован и не замедляется ТСПУ.
 var defaultDesyncDomains = []string{
-	"googlevideo.com",
-	"youtube.com",
-	"ytimg.com",
-	"ggpht.com",
-	"youtu.be",
-	"youtube-nocookie.com",
-	"youtubekids.com",
-	"yt.be",
-	"gvt1.com",
 	"discord.com",
 	"discord.gg",
 	"discordapp.com",

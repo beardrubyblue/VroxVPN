@@ -152,10 +152,7 @@ func TestRouterDpiDesyncEnablesTargetDomains(t *testing.T) {
 	if !r.isDesyncEnabled() {
 		t.Fatal("expected isDesyncEnabled to be true")
 	}
-	if !r.domains.matchesDomain("rr1---sn-4g5ednks.googlevideo.com") {
-		t.Error("expected googlevideo.com to match")
-	}
-	if !r.domains.matchesDomain("discord.gg") {
+	if !r.domains.matchesDomain("gateway.discord.gg") {
 		t.Error("expected discord.gg to match")
 	}
 	if !r.domains.matchesDomain("sub.mycustomsite.org") {
@@ -168,16 +165,16 @@ func TestRouterDpiDesyncEnablesTargetDomains(t *testing.T) {
 
 func TestRouterMarkDirectIP(t *testing.T) {
 	r := newRURouter(nil, nil, true, nil)
-	addr := netip.MustParseAddr("173.194.222.100")
+	addr := netip.MustParseAddr("162.158.5.10")
 	if r.isDirect(addr) {
 		t.Errorf("expected %s to NOT be direct before marking", addr)
 	}
 
-	if !r.isDirectDomain("rr2---sn-4g5ednks.googlevideo.com") {
-		t.Error("expected googlevideo.com domain to be direct")
+	if !r.isDirectDomain("gateway.discord.gg") {
+		t.Error("expected discord.gg domain to be direct")
 	}
 
-	r.markDirectIP("173.194.222.100", 300)
+	r.markDirectIP("162.158.5.10", 300)
 	if !r.isDirect(addr) {
 		t.Errorf("expected %s to be direct after markDirectIP", addr)
 	}
@@ -186,29 +183,9 @@ func TestRouterMarkDirectIP(t *testing.T) {
 func TestRouterDesyncCandidateIP(t *testing.T) {
 	r := newRURouter(nil, nil, true, nil)
 
-	googleIP := netip.MustParseAddr("142.250.74.14")
-	if !r.isDesyncCandidate(googleIP) {
-		t.Errorf("expected %s to be desync candidate", googleIP)
-	}
-
-	googleIP2 := netip.MustParseAddr("172.217.16.206")
-	if !r.isDesyncCandidate(googleIP2) {
-		t.Errorf("expected %s to be desync candidate", googleIP2)
-	}
-
 	discordIP := netip.MustParseAddr("162.158.5.10")
 	if !r.isDesyncCandidate(discordIP) {
 		t.Errorf("expected %s to be desync candidate", discordIP)
-	}
-
-	googleIPv6 := netip.MustParseAddr("2a00:1450:4001:26::6")
-	if !r.isDesyncCandidate(googleIPv6) {
-		t.Errorf("expected IPv6 %s to be desync candidate", googleIPv6)
-	}
-
-	googleIPv6_2 := netip.MustParseAddr("2001:4860:4860::8888")
-	if !r.isDesyncCandidate(googleIPv6_2) {
-		t.Errorf("expected IPv6 %s to be desync candidate", googleIPv6_2)
 	}
 
 	nonCandidate := netip.MustParseAddr("93.184.216.34")
@@ -218,8 +195,8 @@ func TestRouterDesyncCandidateIP(t *testing.T) {
 
 	// Когда desync выключен — не кандидат
 	rDisabled := newRURouter([]string{"77.88.0.0/18"}, nil, false, nil)
-	if rDisabled.isDesyncCandidate(googleIP) {
-		t.Errorf("expected %s to NOT be candidate when desync is disabled", googleIP)
+	if rDisabled.isDesyncCandidate(discordIP) {
+		t.Errorf("expected %s to NOT be candidate when desync is disabled", discordIP)
 	}
 }
 
