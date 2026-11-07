@@ -78,6 +78,8 @@ func TestIsDesyncTarget(t *testing.T) {
 	}{
 		{"rr1---sn-4g5ednks.googlevideo.com", true},
 		{"www.youtube.com", true},
+		{"youtubei.googleapis.com", true},
+		{"effects.usercontent.youtube.com", true},
 		{"discord.gg", true},
 		{"gateway.discord.gg", true},
 		{"sberbank.ru", false},
@@ -123,6 +125,14 @@ func TestDesyncRelayWriterSplitsTarget(t *testing.T) {
 	reassembled := append(rec.writes[0], rec.writes[1]...)
 	if !bytes.Equal(reassembled, packet) {
 		t.Errorf("reassembled packet does not match original")
+	}
+
+	// Проверяем, что ни один из двух сегментов не содержит цельного слова googlevideo
+	if bytes.Contains(rec.writes[0], []byte("googlevideo")) {
+		t.Errorf("write[0] unexpectedly contains full word 'googlevideo'")
+	}
+	if bytes.Contains(rec.writes[1], []byte("googlevideo")) {
+		t.Errorf("write[1] unexpectedly contains full word 'googlevideo'")
 	}
 }
 

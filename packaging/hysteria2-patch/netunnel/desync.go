@@ -20,6 +20,7 @@ var defaultDesyncDomains = []string{
 	"youtubekids.com",
 	"yt.be",
 	"gvt1.com",
+	"youtubei.googleapis.com",
 	"discord.com",
 	"discord.gg",
 	"discordapp.com",
@@ -34,6 +35,9 @@ func isDesyncTarget(sni string, customDomains []string) bool {
 	if sni == "" {
 		return false
 	}
+	if strings.Contains(sni, "youtube") || strings.Contains(sni, "googlevideo") || strings.Contains(sni, "discord") {
+		return true
+	}
 	all := defaultDesyncDomains
 	if len(customDomains) > 0 {
 		all = append(all, customDomains...)
@@ -45,6 +49,28 @@ func isDesyncTarget(sni string, customDomains []string) bool {
 		}
 	}
 	return false
+}
+
+// findSplitPos вычисляет позицию разделения ClientHello внутри целевого домена (ByeDPI 0+sm / Zapret midsld).
+// Если разделять прямо перед доменом (offset), второй пакет содержит полное имя домена ("googlevideo.com")
+// в открытом виде, что триггерит сигнатурные правила ТСПУ.
+// Разделение посреди ключевого слова (например, "google" и "video.com") гарантирует,
+// что ни один из двух сегментов не содержит заблокированного слова целиком.
+func findSplitPos(offset int, sni string) int {
+	lower := strings.ToLower(sni)
+	if idx := strings.Index(lower, "googlevideo"); idx != -1 {
+		return offset + idx + 6 // "google" | "video"
+	}
+	if idx := strings.Index(lower, "youtube"); idx != -1 {
+		return offset + idx + 3 // "you" | "tube"
+	}
+	if idx := strings.Index(lower, "discord"); idx != -1 {
+		return offset + idx + 3 // "dis" | "cord"
+	}
+	if len(sni) > 4 {
+		return offset + len(sni)/2
+	}
+	return offset
 }
 
 // extractSNI извлекает SNI и смещение его строки из TLS ClientHello.
@@ -149,13 +175,13 @@ func (w *desyncRelayWriter) Write(p []byte) (int, error) {
 	w.once.Do(func() {
 		sni, offset, ok := extractSNI(p)
 		if ok && isDesyncTarget(sni, w.customDomains) {
-			// Разделяем TCP ClientHello перед SNI (ByeDPI split-at-SNI):
-			// Первый сегмент содержит всё до имени хоста.
-			// Второй сегмент несёт имя хоста и оставшиеся расширения.
-			// ТСПУ не видит цельного SNI в первом пакете и пропускает сессию.
-			splitPos := offset
+			// Разделяем TCP ClientHello посреди SNI (ByeDPI 0+sm / Zapret midsld split-at-SNI):
+			// Первый сегмент содержит префикс домена (напр. "google").
+			// Второй сегмент несёт окончание домена (напр. "video.com").
+			// ТСПУ не видит цельного имени заблокированного сервиса ни в одном пакете.
+			splitPos := findSplitPos(offset, sni)
 			if splitPos > 0 && splitPos < len(p) {
-				Logf("DESYNC", "split-at-SNI: %s (pos=%d len=%d)", sni, splitPos, len(p))
+				Logf("DESYNC", "split-at-SNI: %s (pos=%d/%d len=%d)", sni, splitPos, offset, len(p))
 				n1, err1 := w.dst.Write(p[:splitPos])
 				if err1 != nil {
 					splitErr = err1
