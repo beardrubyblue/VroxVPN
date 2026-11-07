@@ -78,7 +78,9 @@ func TestIsDesyncTarget(t *testing.T) {
 	}{
 		{"rr1---sn-4g5ednks.googlevideo.com", true},
 		{"www.youtube.com", true},
-		{"youtubei.googleapis.com", true},
+		{"s.youtube.com", true},
+		{"youtubei.googleapis.com", false},
+		{"oauthaccountmanager.googleapis.com", false},
 		{"effects.usercontent.youtube.com", true},
 		{"discord.gg", true},
 		{"gateway.discord.gg", true},

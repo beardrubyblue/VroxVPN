@@ -20,7 +20,6 @@ var defaultDesyncDomains = []string{
 	"youtubekids.com",
 	"yt.be",
 	"gvt1.com",
-	"youtubei.googleapis.com",
 	"discord.com",
 	"discord.gg",
 	"discordapp.com",
@@ -35,8 +34,11 @@ func isDesyncTarget(sni string, customDomains []string) bool {
 	if sni == "" {
 		return false
 	}
-	if strings.Contains(sni, "youtube") || strings.Contains(sni, "googlevideo") || strings.Contains(sni, "discord") {
-		return true
+	// googleapis.com (включая youtubei.googleapis.com, oauth, play) — это API Google,
+	// которые не блокируются в РФ и должны оставаться в туннеле. Распил SNI на googleapis
+	// ломает хендшейк GFE и авторизацию.
+	if strings.HasSuffix(sni, "googleapis.com") {
+		return false
 	}
 	all := defaultDesyncDomains
 	if len(customDomains) > 0 {
