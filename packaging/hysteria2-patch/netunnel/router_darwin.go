@@ -39,7 +39,13 @@ func (r *ruRouter) dialDirect(network, address string) (net.Conn, error) {
 			return nil
 		},
 	}
-	return dialer.Dial(network, address)
+	conn, err := dialer.Dial(network, address)
+	if err == nil {
+		if tc, ok := conn.(*net.TCPConn); ok {
+			_ = tc.SetNoDelay(true)
+		}
+	}
+	return conn, err
 }
 
 func (r *ruRouter) dialDirectUDP(address string) (net.Conn, error) {
@@ -86,10 +92,10 @@ func getPhysicalInterfaceIndex() int {
 	if err != nil {
 		return 0
 	}
-	// Ищем первый активный интерфейс en (en0, en1...), не loopback и не utun
+	// Ищем первый активный интерфейс en (en0, en1...) или pdp_ip (сотовая сеть на iOS), не loopback и не utun
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp != 0 && iface.Flags&net.FlagLoopback == 0 {
-			if strings.HasPrefix(iface.Name, "en") {
+			if strings.HasPrefix(iface.Name, "en") || strings.HasPrefix(iface.Name, "pdp_ip") {
 				addrs, _ := iface.Addrs()
 				if len(addrs) > 0 {
 					cachedIfaceIdx = iface.Index

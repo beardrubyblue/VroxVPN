@@ -277,7 +277,7 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 			activeTCPRelays.Add(1)
 			connID := registerConn(func() { _ = conn.Close() })
 			var wrappedConn net.Conn = &bufferedConn{Conn: conn, initial: initialData}
-			go relayTCP(connID, wrappedConn, hyConn)
+			go relayTCP(h, connID, wrappedConn, hyConn)
 			return
 		}
 
@@ -309,7 +309,7 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 		activeTCPRelays.Add(1)
 		conn := gonet.NewTCPConn(&wq, ep)
 		connID := registerConn(func() { _ = conn.Close() })
-		go relayTCP(connID, conn, hyConn)
+		go relayTCP(h, connID, conn, hyConn)
 	}
 }
 
@@ -338,7 +338,7 @@ func (a *activityReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func relayTCP(connID uint64, local net.Conn, remote io.ReadWriteCloser) {
+func relayTCP(h *TunnelHandle, connID uint64, local net.Conn, remote io.ReadWriteCloser) {
 	defer unregisterConn(connID)
 	defer activeTCPRelays.Add(-1)
 	defer local.Close()
@@ -350,13 +350,19 @@ func relayTCP(connID uint64, local net.Conn, remote io.ReadWriteCloser) {
 	copyErrChan := make(chan error, 2)
 	go func() {
 		bp := copyBufPool.Get().(*[]byte)
-		_, copyErr := io.CopyBuffer(remote, &activityReader{r: local, last: &lastActivity}, *bp)
+		n, copyErr := io.CopyBuffer(remote, &activityReader{r: local, last: &lastActivity}, *bp)
+		if n > 0 && h != nil {
+			atomic.AddUint64(&h.txBytes, uint64(n))
+		}
 		copyBufPool.Put(bp)
 		copyErrChan <- copyErr
 	}()
 	go func() {
 		bp := copyBufPool.Get().(*[]byte)
-		_, copyErr := io.CopyBuffer(local, &activityReader{r: remote, last: &lastActivity}, *bp)
+		n, copyErr := io.CopyBuffer(local, &activityReader{r: remote, last: &lastActivity}, *bp)
+		if n > 0 && h != nil {
+			atomic.AddUint64(&h.rxBytes, uint64(n))
+		}
 		copyBufPool.Put(bp)
 		copyErrChan <- copyErr
 	}()
@@ -430,14 +436,6 @@ func udpForwarderHandler(h *TunnelHandle) func(*udp.ForwarderRequest) bool {
 		reqAddr := net.JoinHostPort(id.LocalAddress.String(), strconv.Itoa(int(id.LocalPort)))
 		isDNS := id.LocalPort == 53
 
-		// QUIC (UDP порт 443): при включённой десинхронизации DPI сбрасываем QUIC.
-		// Браузеры (Chrome, Safari, YouTube) при отказе QUIC мгновенно откатываются на TCP 443,
-		// где успешно отрабатывает ByeDPI split-at-SNI. В РФ QUIC для заблокированных ресурсов
-		// гарантированно глушится ТСПУ, а при пропуске в туннель — трафик видео расходовал бы VPS.
-		if id.LocalPort == 443 && h.router != nil && h.router.isDesyncEnabled() {
-			return false
-		}
-
 		var wq waiter.Queue
 		ep, tcpErr := r.CreateEndpoint(&wq)
 		if tcpErr != nil {
@@ -445,8 +443,17 @@ func udpForwarderHandler(h *TunnelHandle) func(*udp.ForwarderRequest) bool {
 		}
 		local := gonet.NewUDPConn(&wq, ep)
 
-		// Российский UDP (не DNS): выпускаем напрямую через физический интерфейс
+		// Российский/прямой UDP (не DNS): выпускаем напрямую через физический интерфейс
 		if h.router != nil && !isDNS && h.router.isDirect(destIP) {
+			// Для прямых доменов (например, YouTube при десинхронизации):
+			// В РФ QUIC (UDP 443) на прямых соединениях блокируется ТСПУ.
+			// Сброс UDP 443 ТОЛЬКО для direct-адресов заставляет клиента (YouTube)
+			// мгновенно переключиться на TCP 443, где работает ByeDPI split-at-SNI.
+			// Для остальных (VPN) направлений QUIC передаётся без ограничений.
+			if id.LocalPort == 443 && h.router.isDesyncEnabled() {
+				_ = local.Close()
+				return false
+			}
 			directConn, err := h.router.dialDirectUDP(reqAddr)
 			if err != nil {
 				_ = local.Close()
@@ -468,27 +475,18 @@ func udpForwarderHandler(h *TunnelHandle) func(*udp.ForwarderRequest) bool {
 
 		activeUDPRelays.Add(1)
 		connID := registerConn(func() { _ = local.Close() })
-		go relayUDP(connID, local, rc, reqAddr, h.router, isDNS)
+		go relayUDP(h, connID, local, rc, reqAddr, h.router, isDNS)
 		return true
 	}
 }
 
-func relayUDP(connID uint64, local net.Conn, remote client.HyUDPConn, reqAddr string, router *ruRouter, isDNS bool) {
+func relayUDP(h *TunnelHandle, connID uint64, local net.Conn, remote client.HyUDPConn, reqAddr string, router *ruRouter, isDNS bool) {
 	defer unregisterConn(connID)
 	defer activeUDPRelays.Add(-1)
 	defer local.Close()
 	defer remote.Close()
 
 	copyErrChan := make(chan error, 2)
-	// local -> remote: всё, что приходит из тоннеля на этот UDP-эндпоинт,
-	// уходит на ОДИН адрес назначения (reqAddr) — gVisor UDP forwarder
-	// создаёт отдельный endpoint на каждый уникальный (src, dst), так что
-	// здесь нет смешивания разных направлений, как было бы в общем сокете.
-	//
-	// SetReadDeadline сбрасывается на каждый успешный пакет — без этого
-	// сессия (и обе горутины) висела бы до закрытия всего тоннеля, даже
-	// если по этому UDP-потоку больше никогда ничего не придёт (см.
-	// udpIdleTimeout выше).
 	go func() {
 		bp := udpBufPool.Get().(*[]byte)
 		defer udpBufPool.Put(bp)
@@ -504,14 +502,11 @@ func relayUDP(connID uint64, local net.Conn, remote client.HyUDPConn, reqAddr st
 				copyErrChan <- sendErr
 				return
 			}
+			if h != nil && n > 0 {
+				atomic.AddUint64(&h.txBytes, uint64(n))
+			}
 		}
 	}()
-	// remote -> local. client.HyUDPConn (HyClient.UDP()) не поддерживает
-	// SetReadDeadline (это интерфейс к hysteria2-сессии, не net.Conn) —
-	// для этого направления идle-таймаут срабатывает косвенно: когда
-	// горутина выше получит таймаут на local.Read(), relayUDP вернётся
-	// из `<-copyErrChan` и выполнит defer'ы (local.Close()/remote.
-	// Close()) — это разблокирует remote.Receive() здесь с ошибкой.
 	go func() {
 		for {
 			bs, _, err := remote.Receive()
@@ -526,6 +521,9 @@ func relayUDP(connID uint64, local net.Conn, remote client.HyUDPConn, reqAddr st
 			if _, writeErr := local.Write(bs); writeErr != nil {
 				copyErrChan <- writeErr
 				return
+			}
+			if h != nil && len(bs) > 0 {
+				atomic.AddUint64(&h.rxBytes, uint64(len(bs)))
 			}
 		}
 	}()
