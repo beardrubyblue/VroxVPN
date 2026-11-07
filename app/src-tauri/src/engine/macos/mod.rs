@@ -41,12 +41,30 @@
 
 mod connect;
 mod disconnect;
+mod logs;
 mod manager;
 mod stats;
 
 pub use connect::spawn_client;
 pub use disconnect::kill_client;
+pub use logs::{clear_logs_blocking, get_logs_blocking};
 pub use stats::get_traffic_totals;
+
+pub async fn get_logs(_app: &AppHandle) -> Result<Vec<crate::log_buffer::LogEntry>, String> {
+    let ext_logs = match tauri::async_runtime::spawn_blocking(get_logs_blocking).await {
+        Ok(Ok(logs)) => logs,
+        _ => Vec::new(),
+    };
+    let mut all = crate::log_buffer::get_app_logs();
+    all.extend(ext_logs);
+    Ok(all)
+}
+
+pub async fn clear_logs(_app: &AppHandle) -> Result<(), String> {
+    crate::log_buffer::clear_app_logs();
+    let _ = tauri::async_runtime::spawn_blocking(clear_logs_blocking).await;
+    Ok(())
+}
 
 use tauri::AppHandle;
 

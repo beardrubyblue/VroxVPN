@@ -191,6 +191,7 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 		if h.router != nil && h.router.isDirect(destIP) {
 			directConn, err := h.router.dialDirect("tcp", reqAddr)
 			if err != nil {
+				Logf("ROUTE", "TCP %s direct dial failed: %v", reqAddr, err)
 				r.Complete(true)
 				return
 			}
@@ -203,6 +204,7 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 			}
 			r.Complete(false)
 
+			Logf("ROUTE", "TCP %s -> DIRECT (bypass/desync)", reqAddr)
 			activeTCPRelays.Add(1)
 			conn := gonet.NewTCPConn(&wq, ep)
 			connID := registerConn(func() { _ = conn.Close() })
@@ -221,6 +223,7 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 			// сразу откатывается на IPv4 (Happy Eyeballs).
 			var dialErr coreErrs.DialError
 			h.noteDialResult(errors.As(err, &dialErr))
+			Logf("ROUTE", "TCP %s -> TUNNEL dial error: %v", reqAddr, err)
 			r.Complete(true)
 			return
 		}

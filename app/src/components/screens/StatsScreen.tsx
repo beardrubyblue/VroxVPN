@@ -8,13 +8,14 @@ interface StatsScreenProps {
   traffic: TrafficDisplay | null;
   memoryBytes: number;
   memoryDebug: MemoryDebug | null;
+  onOpenLogs: () => void;
 }
 
 // ScreenStats (порт из дизайна, секция 03) — экран «Traffic.». Карточка
 // истории трафика по дням за месяц (раньше тут был декоративный бар-чарт
 // из синусоиды — реальных данных за ним не было), сетка метрик текущей
 // сессии из реальных счётчиков, плюс блок памяти тоннеля.
-export function StatsScreen({ connected, traffic, memoryBytes, memoryDebug }: StatsScreenProps) {
+export function StatsScreen({ connected, traffic, memoryBytes, memoryDebug, onOpenLogs }: StatsScreenProps) {
   const history = useTrafficHistory();
   const memPct = Math.min(100, (memoryBytes / MEMORY_BUDGET_BYTES) * 100);
 
@@ -92,6 +93,26 @@ export function StatsScreen({ connected, traffic, memoryBytes, memoryDebug }: St
             </div>
           )}
         </div>
+
+        <button
+          onClick={onOpenLogs}
+          className="mono"
+          style={{
+            marginTop: 18,
+            width: "100%",
+            height: 44,
+            background: "transparent",
+            border: "1px solid var(--line-strong)",
+            borderRadius: 14,
+            color: "var(--fg)",
+            cursor: "pointer",
+            fontSize: 11,
+            fontWeight: 600,
+            letterSpacing: "0.14em",
+          }}
+        >
+          VIEW CONNECTION LOGS
+        </button>
       </div>
     </div>
   );

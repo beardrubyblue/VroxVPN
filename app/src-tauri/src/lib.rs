@@ -4,6 +4,7 @@ mod commands;
 mod config_gen;
 mod engine;
 mod manual;
+mod log_buffer;
 #[cfg(target_os = "ios")]
 mod mac_window;
 mod resources;
@@ -70,6 +71,8 @@ pub fn run() {
             commands::check_app_update,
             commands::install_update_linux,
             commands::quit_app,
+            commands::get_logs,
+            commands::clear_logs,
             tray::sync_tray,
         ])
         .setup(|app| {

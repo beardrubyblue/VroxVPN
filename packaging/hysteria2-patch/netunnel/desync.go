@@ -154,6 +154,7 @@ func (w *desyncRelayWriter) Write(p []byte) (int, error) {
 			// ТСПУ не видит цельного SNI в первом пакете и пропускает сессию.
 			splitPos := offset
 			if splitPos > 0 && splitPos < len(p) {
+				Logf("DESYNC", "split-at-SNI: %s (pos=%d len=%d)", sni, splitPos, len(p))
 				n1, err1 := w.dst.Write(p[:splitPos])
 				if err1 != nil {
 					splitErr = err1

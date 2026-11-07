@@ -20,6 +20,15 @@ pub use connect::{kill_client, spawn_client};
 pub use plugin::init as vpn_plugin;
 pub use stats::get_traffic_totals;
 
+pub async fn get_logs(_app: &AppHandle) -> Result<Vec<crate::log_buffer::LogEntry>, String> {
+    Ok(crate::log_buffer::get_app_logs())
+}
+
+pub async fn clear_logs(_app: &AppHandle) -> Result<(), String> {
+    crate::log_buffer::clear_app_logs();
+    Ok(())
+}
+
 use tauri::AppHandle;
 
 /// Разрешение на VPN — системный диалог `VpnService.prepare` при первом

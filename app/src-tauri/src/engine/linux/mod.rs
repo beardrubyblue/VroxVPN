@@ -24,4 +24,13 @@ pub use setup::{cleanup_interface, cleanup_orphans, ensure_polkit_rule, loosen_r
 pub use stats::get_traffic_totals;
 pub use update::install_update;
 
+pub async fn get_logs(_app: &tauri::AppHandle) -> Result<Vec<crate::log_buffer::LogEntry>, String> {
+    Ok(crate::log_buffer::get_app_logs())
+}
+
+pub async fn clear_logs(_app: &tauri::AppHandle) -> Result<(), String> {
+    crate::log_buffer::clear_app_logs();
+    Ok(())
+}
+
 pub(super) const TUN_IFACE: &str = "tun-vroxory";

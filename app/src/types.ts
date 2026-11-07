@@ -140,3 +140,10 @@ export interface Toast {
   detail?: string;
   isLeaving: boolean;
 }
+
+export interface LogEntry {
+  time: string;
+  level: string; // "INFO" | "WARN" | "ERROR" | "ROUTE" | "DESYNC" | "DNS" | "DIAL"
+  msg: string;
+}
+

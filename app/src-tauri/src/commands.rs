@@ -48,6 +48,11 @@ pub async fn connect(
         }
     }
 
+    crate::log_buffer::add_log(
+        "INFO",
+        format!("[APP] Connecting to {} ({}:{})...", server.name, server.host, server.port),
+    );
+
     let result = connect_inner(&app, &server, ru_bypass).await;
 
     let mut guard = state.0.lock().unwrap();
@@ -56,9 +61,10 @@ pub async fn connect(
             *guard = Slot::Connected(ActiveConnection {
                 handle,
                 config_path,
-                server_name: server.name,
+                server_name: server.name.clone(),
             });
             drop(guard);
+            crate::log_buffer::add_log("INFO", format!("[APP] Connected to {}", server.name));
             #[cfg(target_os = "linux")]
             crate::traffic_history::recorder::start(&app);
             if kill_switch {
@@ -72,6 +78,7 @@ pub async fn connect(
         }
         Err(e) => {
             *guard = Slot::Idle;
+            crate::log_buffer::add_log("ERROR", format!("[APP] Connect error: {e}"));
             Err(e)
         }
     }
@@ -249,3 +256,14 @@ pub async fn install_update_linux(
 pub fn quit_app(app: AppHandle) {
     app.exit(0);
 }
+
+#[tauri::command]
+pub async fn get_logs(app: AppHandle) -> Result<Vec<crate::log_buffer::LogEntry>, String> {
+    engine::get_logs(&app).await
+}
+
+#[tauri::command]
+pub async fn clear_logs(app: AppHandle) -> Result<(), String> {
+    engine::clear_logs(&app).await
+}
+

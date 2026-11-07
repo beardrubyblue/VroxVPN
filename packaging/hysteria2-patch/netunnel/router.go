@@ -218,6 +218,7 @@ func (r *ruRouter) observeDNSResponse(payload []byte) {
 			ttl = 60 // минимум 60 секунд
 		}
 		r.domains.directIPs[ip.String()] = now.Add(time.Duration(ttl) * time.Second)
+		Logf("DNS", "Intercepted %s -> %s (TTL %ds) [DIRECT]", msg.Question[0].Name, ip.String(), ttl)
 	}
 }
 

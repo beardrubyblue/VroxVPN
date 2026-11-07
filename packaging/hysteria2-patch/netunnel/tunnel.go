@@ -26,6 +26,10 @@ type Tunnel interface {
 	ReadPacket() ([]byte, error)
 	// GetStats — JSON со счётчиками трафика и памяти (engine/macos/stats.rs).
 	GetStats() string
+	// GetLogs — JSON с историей последних событий (диагностика/логи).
+	GetLogs() string
+	// ClearLogs — очистить буфер логов.
+	ClearLogs()
 	// FlushHistory — дописать накопленный трафик в историю (history.go).
 	FlushHistory()
 	// ForceReconnect — устройство проснулось, соединение, скорее всего, мертво.

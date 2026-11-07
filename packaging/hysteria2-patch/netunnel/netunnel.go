@@ -437,6 +437,7 @@ func StartTunnel(configJSON string) (*TunnelHandle, error) {
 		applyMemoryTuning()
 	}
 	applyRelayLimits(&cfg)
+	Logf("INFO", "Starting tunnel: Hysteria 2 to %s", cfg.Server)
 
 	hyConfig, err := buildClientConfig(&cfg)
 	if err != nil {
@@ -495,6 +496,7 @@ func StartVless(configJSON string) (*TunnelHandle, error) {
 		applyMemoryTuning()
 	}
 	applyRelayLimits(&cfg)
+	Logf("INFO", "Starting tunnel: VLESS Reality to %s (sni=%s)", vCfg.Server, vCfg.SNI)
 
 	return startGenericTunnel(&cfg, vClient, nil)
 }
@@ -516,6 +518,7 @@ func StartTuic(configJSON string) (*TunnelHandle, error) {
 		applyMemoryTuning()
 	}
 	applyRelayLimits(&cfg)
+	Logf("INFO", "Starting tunnel: TUIC v5 to %s (sni=%s)", tCfg.Server, tCfg.SNI)
 
 	return startGenericTunnel(&cfg, tClient, nil)
 }
@@ -537,6 +540,7 @@ func StartMasque(configJSON string) (*TunnelHandle, error) {
 		applyMemoryTuning()
 	}
 	applyRelayLimits(&cfg)
+	Logf("INFO", "Starting tunnel: MASQUE to %s", mCfg.Server)
 
 	return startGenericTunnel(&cfg, mClient, nil)
 }
@@ -753,6 +757,14 @@ func (h *TunnelHandle) GetStats() string {
 		registrySize,
 		availableMemoryBytes(),
 	)
+}
+
+func (h *TunnelHandle) GetLogs() string {
+	return GetLogs()
+}
+
+func (h *TunnelHandle) ClearLogs() {
+	ClearLogs()
 }
 
 func (h *TunnelHandle) Stop() error {

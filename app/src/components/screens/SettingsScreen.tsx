@@ -25,6 +25,7 @@ interface SettingsScreenProps {
   updateInfo: UpdateInfo | null;
   updateInstalling: boolean;
   onInstallUpdate: () => void;
+  onOpenLogs: () => void;
   onQuit: () => void;
 }
 
@@ -215,6 +216,34 @@ export function SettingsScreen(p: SettingsScreenProps) {
             title="Russia domain list"
             sub={p.bypassStatus && p.bypassStatus.startsWith("geosite") ? p.bypassStatus : "geosite · domains"}
             right={<UpdateButton loading={p.geositeLoading} onClick={p.onUpdateGeosite} />}
+            last
+          />
+        </SetGroup>
+
+        <SetGroup title="DIAGNOSTICS &amp; LOGS">
+          <SetRow
+            title="Connection logs"
+            sub="Live routing, DNS observations &amp; ByeDPI desync"
+            right={
+              <button
+                onClick={p.onOpenLogs}
+                className="mono"
+                style={{
+                  flexShrink: 0,
+                  padding: "9px 14px",
+                  borderRadius: 999,
+                  cursor: "pointer",
+                  border: "1px solid var(--line-strong)",
+                  background: "transparent",
+                  color: "var(--fg)",
+                  fontSize: 10,
+                  letterSpacing: "0.16em",
+                  fontWeight: 500,
+                }}
+              >
+                VIEW
+              </button>
+            }
             last
           />
         </SetGroup>

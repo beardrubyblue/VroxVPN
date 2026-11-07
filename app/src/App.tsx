@@ -4,6 +4,7 @@ import { ShieldScreen } from "@/components/screens/ShieldScreen";
 import { NodesScreen } from "@/components/screens/NodesScreen";
 import { StatsScreen } from "@/components/screens/StatsScreen";
 import { SettingsScreen, type Theme } from "@/components/screens/SettingsScreen";
+import { LogsScreen } from "@/components/screens/LogsScreen";
 import { ToastStack } from "@/components/toast";
 import { ViewSwitcher, type Page } from "@/components/ViewSwitcher";
 import {
@@ -21,6 +22,7 @@ import "./App.css";
 
 function App() {
   const [page, setPage] = useState<Page>("shield");
+  const [logsPrevPage, setLogsPrevPage] = useState<Page>("settings");
   const [theme, setTheme] = useState<Theme>("dark");
 
   const { toasts, pushToast, dismissToast } = useToast();
@@ -44,7 +46,12 @@ function App() {
   const geo = useGeoUpdates(pushToast);
   useAppBootstrap({ settings, subs, manual, setSelectedServer: connection.setSelectedServer });
 
-  const showTabs = page !== "nodes";
+  const showTabs = page !== "nodes" && page !== "logs";
+
+  const handleOpenLogs = () => {
+    setLogsPrevPage(page);
+    setPage("logs");
+  };
 
   return (
     <div className={`window vrox-${theme}`}>
@@ -80,6 +87,7 @@ function App() {
           traffic={traffic}
           memoryBytes={connection.status.connected ? memoryBytes : 0}
           memoryDebug={connection.status.connected ? memoryDebug : null}
+          onOpenLogs={handleOpenLogs}
         />
       )}
 
@@ -104,7 +112,15 @@ function App() {
           updateInfo={update.info}
           updateInstalling={update.installing}
           onInstallUpdate={update.install}
+          onOpenLogs={handleOpenLogs}
           onQuit={() => invoke("quit_app")}
+        />
+      )}
+
+      {page === "logs" && (
+        <LogsScreen
+          pushToast={pushToast}
+          onBack={() => setPage(logsPrevPage)}
         />
       )}
 

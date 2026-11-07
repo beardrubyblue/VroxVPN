@@ -196,6 +196,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
         self.tunnelHandle = handle
+        NetunnelLog("INFO", "NE: packet tunnel started")
 
         // Сетевые настройки тоннеля. killswitch под NE (см.
         // docs/ARCHITECTURE.md, Фаза 4) — это includedRoutes=[default]
@@ -351,6 +352,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        NetunnelLog("INFO", "NE: stopTunnel called")
         try? tunnelHandle?.stop()
         tunnelHandle = nil
         completionHandler()
@@ -368,6 +370,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     /// неудачных дозвонов (handler.go::noteDialResult) — на случай, если
     /// iOS wake() не вызвала (она не гарантирована для always-on VPN).
     override func wake() {
+        NetunnelLog("INFO", "NE: device wake, forcing reconnect")
         tunnelHandle?.forceReconnect()
     }
 
@@ -398,14 +401,28 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             log: log, type: .default,
             command ?? "<not utf8>", tunnelHandle == nil ? "nil" : "set"
         )
-        guard let command, command == "getStats", let handle = tunnelHandle
-        else {
+        guard let command else {
             completionHandler?(nil)
             return
         }
-        let trafficJSON = handle.getStats()
-        let rss = currentRSSBytes()
-        let merged = trafficJSON.trimmingCharacters(in: .whitespacesAndNewlines).dropLast() + ",\"rssBytes\":\(rss)}"
-        completionHandler?(String(merged).data(using: .utf8))
+        if command == "getStats", let handle = tunnelHandle {
+            let trafficJSON = handle.getStats()
+            let rss = currentRSSBytes()
+            let merged = trafficJSON.trimmingCharacters(in: .whitespacesAndNewlines).dropLast() + ",\"rssBytes\":\(rss)}"
+            completionHandler?(String(merged).data(using: .utf8))
+            return
+        }
+        if command == "getLogs" {
+            let logsJSON = tunnelHandle?.getLogs() ?? NetunnelGetLogs()
+            completionHandler?(logsJSON.data(using: .utf8))
+            return
+        }
+        if command == "clearLogs" {
+            tunnelHandle?.clearLogs()
+            NetunnelClearLogs()
+            completionHandler?("ok".data(using: .utf8))
+            return
+        }
+        completionHandler?(nil)
     }
 }

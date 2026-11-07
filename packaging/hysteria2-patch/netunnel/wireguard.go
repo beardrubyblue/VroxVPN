@@ -74,6 +74,7 @@ func StartWireGuard(configJSON string) (*WireGuardHandle, error) {
 	if cfg.MemoryConstrained {
 		applyMemoryTuning()
 	}
+	Logf("INFO", "Starting tunnel: WireGuard/AmneziaWG to %s", cfg.Peer.Endpoint)
 	mtu := cfg.MTU
 	if mtu <= 0 {
 		mtu = defaultWireGuardMTU
@@ -133,6 +134,14 @@ func (h *WireGuardHandle) GetStats() string {
 
 func (h *WireGuardHandle) FlushHistory() {
 	h.history.flushCounters(&h.txBytes, &h.rxBytes)
+}
+
+func (h *WireGuardHandle) GetLogs() string {
+	return GetLogs()
+}
+
+func (h *WireGuardHandle) ClearLogs() {
+	ClearLogs()
 }
 
 // ForceReconnect — после сна устройства пересоздать UDP-сокеты: старые
