@@ -25,7 +25,7 @@ var (
 func (r *ruRouter) dialDirect(network, address string) (net.Conn, error) {
 	ifaceIdx := getPhysicalInterfaceIndex()
 	dialer := net.Dialer{
-		Timeout:   10 * time.Second,
+		Timeout:   3 * time.Second,
 		KeepAlive: 30 * time.Second,
 		Control: func(_, _ string, c syscall.RawConn) error {
 			if ifaceIdx > 0 {

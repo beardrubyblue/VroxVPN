@@ -200,6 +200,15 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 		destIP, _ := netip.ParseAddr(id.LocalAddress.String())
 		reqAddr := net.JoinHostPort(id.LocalAddress.String(), strconv.Itoa(int(id.LocalPort)))
 
+		// Если это IPv6 и адрес прямой (RU bypass) или кандидат десинхронизации (YouTube/Discord):
+		// На физическом интерфейсе в РФ зачастую нет связности IPv6 ("no route to host").
+		// Мгновенный TCP RST заставляет Apple Happy Eyeballs v2 мгновенно (за 0 мс)
+		// переключиться на IPv4, где ByeDPI split-at-SNI работает на полной скорости провайдера.
+		if destIP.Is6() && h.router != nil && (h.router.isDesyncCandidate(destIP) || h.router.isDirect(destIP)) {
+			r.Complete(true)
+			return
+		}
+
 		// In-Tunnel Smart Routing: если целевой IP прямой (по GeoIP CIDR или DNS-кэшу ru_domains/desync_domains),
 		// выпускаем напрямую через физический интерфейс.
 		if h.router != nil && h.router.isDirect(destIP) {
@@ -251,9 +260,9 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 
 			sni, _, ok := extractSNI(initialData)
 			if ok && isDesyncTarget(sni, h.router.getDesyncDomains()) {
-				h.router.markDirectIP(destIP.String(), 600)
 				directConn, dErr := h.router.dialDirect("tcp", reqAddr)
 				if dErr == nil {
+					h.router.markDirectIP(destIP.String(), 600)
 					activeTCPRelays.Add(1)
 					connID := registerConn(func() { _ = conn.Close() })
 					var wrappedConn net.Conn = &bufferedConn{Conn: conn, initial: initialData}

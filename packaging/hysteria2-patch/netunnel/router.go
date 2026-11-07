@@ -140,9 +140,13 @@ var desyncCandidatePrefixes = func() []netip.Prefix {
 		"104.16.0.0/13",
 		"104.24.0.0/14",
 		"198.41.128.0/17",
-		// Google IPv6
-		"2a00:1450::/32",
+		// Google IPv6 (AS15169)
+		"2001:4860::/32",
+		"2404:6800::/32",
 		"2607:f8b0::/32",
+		"2800:3f0::/32",
+		"2a00:1450::/32",
+		"2c0f:fb50::/32",
 	}
 	var res []netip.Prefix
 	for _, s := range raw {

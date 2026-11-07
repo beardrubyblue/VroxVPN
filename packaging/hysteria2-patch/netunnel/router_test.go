@@ -201,6 +201,16 @@ func TestRouterDesyncCandidateIP(t *testing.T) {
 		t.Errorf("expected %s to be desync candidate", discordIP)
 	}
 
+	googleIPv6 := netip.MustParseAddr("2a00:1450:4001:26::6")
+	if !r.isDesyncCandidate(googleIPv6) {
+		t.Errorf("expected IPv6 %s to be desync candidate", googleIPv6)
+	}
+
+	googleIPv6_2 := netip.MustParseAddr("2001:4860:4860::8888")
+	if !r.isDesyncCandidate(googleIPv6_2) {
+		t.Errorf("expected IPv6 %s to be desync candidate", googleIPv6_2)
+	}
+
 	nonCandidate := netip.MustParseAddr("93.184.216.34")
 	if r.isDesyncCandidate(nonCandidate) {
 		t.Errorf("expected %s to NOT be desync candidate", nonCandidate)

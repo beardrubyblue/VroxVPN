@@ -4,6 +4,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"time"
 )
 
 // defaultDesyncDomains — домены, подвергающиеся замедлению/блокировке ТСПУ по SNI,
@@ -161,6 +162,7 @@ func (w *desyncRelayWriter) Write(p []byte) (int, error) {
 					didSplit = true
 					return
 				}
+				time.Sleep(2 * time.Millisecond)
 				n2, err2 := w.dst.Write(p[splitPos:])
 				if err2 != nil {
 					splitErr = err2
