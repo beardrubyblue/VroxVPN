@@ -15,11 +15,16 @@ var defaultDesyncDomains = []string{
 	"ytimg.com",
 	"ggpht.com",
 	"youtu.be",
+	"youtube-nocookie.com",
+	"youtubekids.com",
+	"yt.be",
+	"gvt1.com",
 	"discord.com",
 	"discord.gg",
 	"discordapp.com",
 	"discordapp.net",
 	"discord.media",
+	"discordcdn.com",
 }
 
 // isDesyncTarget проверяет, совпадает ли SNI с целевыми доменами замедления.

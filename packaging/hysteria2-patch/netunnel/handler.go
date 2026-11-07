@@ -175,6 +175,22 @@ var udpIdleTimeout = defaultIdleTimeout
 // macOS/NetworkExtension, Фаза 3) на NE-пути это становится статическим
 // excludedRoutes на стороне Rust (config_gen.rs), а не runtime-сниффингом.
 
+// bufferedConn оборачивает net.Conn и сначала отдаёт предварительно прочитанные байты
+// (например, TLS ClientHello, который был считан для извлечения SNI).
+type bufferedConn struct {
+	net.Conn
+	initial []byte
+}
+
+func (c *bufferedConn) Read(b []byte) (int, error) {
+	if len(c.initial) > 0 {
+		n := copy(b, c.initial)
+		c.initial = c.initial[n:]
+		return n, nil
+	}
+	return c.Conn.Read(b)
+}
+
 func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 	return func(r *tcp.ForwarderRequest) {
 		if activeTCPRelays.Load() >= maxTCPRelays {
@@ -186,7 +202,7 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 		destIP, _ := netip.ParseAddr(id.LocalAddress.String())
 		reqAddr := net.JoinHostPort(id.LocalAddress.String(), strconv.Itoa(int(id.LocalPort)))
 
-		// In-Tunnel Smart Routing: если целевой IP российский (по GeoIP или по DNS-кэшу ru_domains),
+		// In-Tunnel Smart Routing: если целевой IP уже известен как прямой (по GeoIP CIDR или DNS/SNI-кэшу),
 		// выпускаем напрямую через физический интерфейс.
 		if h.router != nil && h.router.isDirect(destIP) {
 			directConn, err := h.router.dialDirect("tcp", reqAddr)
@@ -207,6 +223,61 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 			conn := gonet.NewTCPConn(&wq, ep)
 			connID := registerConn(func() { _ = conn.Close() })
 			go relayTCPDirect(connID, conn, directConn, h.router.isDesyncEnabled(), h.router.getDesyncDomains())
+			return
+		}
+
+		// Для HTTPS (порт 443) при активном роутере: перехватываем первый пакет (TLS ClientHello)
+		// и анализируем SNI. Это критично для обхода блокировок/замедлений (YouTube, Discord)
+		// и для работы с DoH (DNS over HTTPS), где DNS-ответы скрыты внутри TLS и не попадают
+		// в UDP 53 сниффер.
+		if id.LocalPort == 443 && h.router != nil {
+			var wq waiter.Queue
+			ep, tcpErr := r.CreateEndpoint(&wq)
+			if tcpErr != nil {
+				r.Complete(true)
+				return
+			}
+			r.Complete(false)
+
+			conn := gonet.NewTCPConn(&wq, ep)
+			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			buf := make([]byte, 4096)
+			n, err := conn.Read(buf)
+			_ = conn.SetReadDeadline(time.Time{})
+			if err != nil || n == 0 {
+				_ = conn.Close()
+				return
+			}
+			initialData := buf[:n]
+
+			sni, _, ok := extractSNI(initialData)
+			if ok && (h.router.isDirectDomain(sni) || isDesyncTarget(sni, h.router.getDesyncDomains())) {
+				h.router.markDirectIP(destIP.String(), 300)
+
+				directConn, dErr := h.router.dialDirect("tcp", reqAddr)
+				if dErr == nil {
+					activeTCPRelays.Add(1)
+					connID := registerConn(func() { _ = conn.Close() })
+					var wrappedConn net.Conn = &bufferedConn{Conn: conn, initial: initialData}
+					go relayTCPDirect(connID, wrappedConn, directConn, h.router.isDesyncEnabled(), h.router.getDesyncDomains())
+					return
+				}
+			}
+
+			// Если SNI не прямой или прямой дозвон завершился ошибкой — направляем в туннель
+			hyConn, hyErr := h.getClient().TCP(reqAddr)
+			if hyErr != nil {
+				var dialErr coreErrs.DialError
+				h.noteDialResult(errors.As(hyErr, &dialErr))
+				_ = conn.Close()
+				return
+			}
+			h.noteDialResult(true)
+
+			activeTCPRelays.Add(1)
+			connID := registerConn(func() { _ = conn.Close() })
+			var wrappedConn net.Conn = &bufferedConn{Conn: conn, initial: initialData}
+			go relayTCP(connID, wrappedConn, hyConn)
 			return
 		}
 
@@ -358,6 +429,14 @@ func udpForwarderHandler(h *TunnelHandle) func(*udp.ForwarderRequest) bool {
 		destIP, _ := netip.ParseAddr(id.LocalAddress.String())
 		reqAddr := net.JoinHostPort(id.LocalAddress.String(), strconv.Itoa(int(id.LocalPort)))
 		isDNS := id.LocalPort == 53
+
+		// QUIC (UDP порт 443): при включённой десинхронизации DPI сбрасываем QUIC.
+		// Браузеры (Chrome, Safari, YouTube) при отказе QUIC мгновенно откатываются на TCP 443,
+		// где успешно отрабатывает ByeDPI split-at-SNI. В РФ QUIC для заблокированных ресурсов
+		// гарантированно глушится ТСПУ, а при пропуске в туннель — трафик видео расходовал бы VPS.
+		if id.LocalPort == 443 && h.router != nil && h.router.isDesyncEnabled() {
+			return false
+		}
 
 		var wq waiter.Queue
 		ep, tcpErr := r.CreateEndpoint(&wq)

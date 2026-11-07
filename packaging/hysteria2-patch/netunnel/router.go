@@ -125,6 +125,38 @@ func (r *ruRouter) getDesyncDomains() []string {
 	return r.desyncDomains
 }
 
+func (r *ruRouter) isDirectDomain(domain string) bool {
+	if r == nil || r.domains == nil {
+		return false
+	}
+	return r.domains.matchesDomain(domain)
+}
+
+func (r *ruRouter) markDirectIP(ip string, ttlSeconds int) {
+	if r == nil || r.domains == nil || ip == "" {
+		return
+	}
+	if ttlSeconds < 60 {
+		ttlSeconds = 60
+	}
+	r.domains.mu.Lock()
+	defer r.domains.mu.Unlock()
+
+	// Защита от переполнения памяти при долгой работе
+	if len(r.domains.directIPs) > 1024 {
+		now := time.Now()
+		for k, exp := range r.domains.directIPs {
+			if now.After(exp) {
+				delete(r.domains.directIPs, k)
+			}
+		}
+		if len(r.domains.directIPs) > 2048 {
+			r.domains.directIPs = make(map[string]time.Time)
+		}
+	}
+	r.domains.directIPs[ip] = time.Now().Add(time.Duration(ttlSeconds) * time.Second)
+}
+
 func (d *domainMatcher) matchesDomain(name string) bool {
 	if d == nil || len(d.suffixes) == 0 {
 		return false

@@ -165,3 +165,20 @@ func TestRouterDpiDesyncEnablesTargetDomains(t *testing.T) {
 		t.Error("expected anthropic.com to NOT match")
 	}
 }
+
+func TestRouterMarkDirectIP(t *testing.T) {
+	r := newRURouter(nil, nil, true, nil)
+	addr := netip.MustParseAddr("173.194.222.100")
+	if r.isDirect(addr) {
+		t.Errorf("expected %s to NOT be direct before marking", addr)
+	}
+
+	if !r.isDirectDomain("rr2---sn-4g5ednks.googlevideo.com") {
+		t.Error("expected googlevideo.com domain to be direct")
+	}
+
+	r.markDirectIP("173.194.222.100", 300)
+	if !r.isDirect(addr) {
+		t.Errorf("expected %s to be direct after markDirectIP", addr)
+	}
+}
