@@ -175,6 +175,20 @@ var udpIdleTimeout = defaultIdleTimeout
 // macOS/NetworkExtension, Фаза 3) на NE-пути это становится статическим
 // excludedRoutes на стороне Rust (config_gen.rs), а не runtime-сниффингом.
 
+type bufferedConn struct {
+	net.Conn
+	initial []byte
+}
+
+func (c *bufferedConn) Read(b []byte) (int, error) {
+	if len(c.initial) > 0 {
+		n := copy(b, c.initial)
+		c.initial = c.initial[n:]
+		return n, nil
+	}
+	return c.Conn.Read(b)
+}
+
 func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 	return func(r *tcp.ForwarderRequest) {
 		if activeTCPRelays.Load() >= maxTCPRelays {
@@ -209,6 +223,67 @@ func tcpForwarderHandler(h *TunnelHandle) func(*tcp.ForwarderRequest) {
 			conn := gonet.NewTCPConn(&wq, ep)
 			connID := registerConn(func() { _ = conn.Close() })
 			go relayTCPDirect(connID, conn, directConn, h.router.isDesyncEnabled(), h.router.getDesyncDomains())
+			return
+		}
+
+		// Для кандидатов десинхронизации (YouTube/Discord по подсетям или DNS):
+		// перехватываем ClientHello и проверяем SNI, чтобы при совпадении направить
+		// напрямую с ByeDPI split-at-SNI, а остальные сервисы (напр. Gemini) оставить в туннеле.
+		if id.LocalPort == 443 && h.router != nil && h.router.isDesyncCandidate(destIP) {
+			var wq waiter.Queue
+			ep, tcpErr := r.CreateEndpoint(&wq)
+			if tcpErr != nil {
+				r.Complete(true)
+				return
+			}
+			r.Complete(false)
+
+			conn := gonet.NewTCPConn(&wq, ep)
+			_ = conn.SetReadDeadline(time.Now().Add(1 * time.Second))
+			buf := make([]byte, 2048)
+			n, err := conn.Read(buf)
+			_ = conn.SetReadDeadline(time.Time{})
+			if err != nil || n == 0 {
+				_ = conn.Close()
+				return
+			}
+			initialData := buf[:n]
+
+			sni, _, ok := extractSNI(initialData)
+			if ok && isDesyncTarget(sni, h.router.getDesyncDomains()) {
+				h.router.markDirectIP(destIP.String(), 600)
+				directConn, dErr := h.router.dialDirect("tcp", reqAddr)
+				if dErr == nil {
+					activeTCPRelays.Add(1)
+					connID := registerConn(func() { _ = conn.Close() })
+					var wrappedConn net.Conn = &bufferedConn{Conn: conn, initial: initialData}
+					Logf("ROUTE", "TCP %s -> DIRECT (ByeDPI: %s)", reqAddr, sni)
+					go relayTCPDirect(connID, wrappedConn, directConn, true, h.router.getDesyncDomains())
+					return
+				}
+				Logf("ROUTE", "TCP %s direct dial error: %v, falling back to tunnel", reqAddr, dErr)
+			}
+
+			// Если SNI не целевой (напр. gemini.google.com) или прямой дозвон не удался:
+			hyConn, hyErr := h.getClient().TCP(reqAddr)
+			if hyErr != nil {
+				var dialErr coreErrs.DialError
+				h.noteDialResult(errors.As(hyErr, &dialErr))
+				Logf("ROUTE", "TCP %s -> TUNNEL dial error: %v", reqAddr, hyErr)
+				_ = conn.Close()
+				return
+			}
+			h.noteDialResult(true)
+
+			activeTCPRelays.Add(1)
+			connID := registerConn(func() { _ = conn.Close() })
+			var wrappedConn net.Conn = &bufferedConn{Conn: conn, initial: initialData}
+			if ok && sni != "" {
+				Logf("ROUTE", "TCP %s (SNI: %s) -> TUNNEL", reqAddr, sni)
+			} else {
+				Logf("ROUTE", "TCP %s -> TUNNEL", reqAddr)
+			}
+			go relayTCP(connID, wrappedConn, hyConn)
 			return
 		}
 
@@ -391,8 +466,24 @@ func udpForwarderHandler(h *TunnelHandle) func(*udp.ForwarderRequest) bool {
 			return true
 		}
 
+		// Сброс QUIC для кандидатов десинхронизации (YouTube/Discord) до входа в туннель:
+		// это вынуждает клиент (YouTube) мгновенно перейти на TCP 443, где работает ByeDPI.
+		if id.LocalPort == 443 && h.router != nil && h.router.isDesyncCandidate(destIP) {
+			_ = local.Close()
+			return false
+		}
+
 		rc, err := h.getClient().UDP()
 		if err != nil {
+			if isDNS && h.router != nil {
+				directConn, dErr := h.router.dialDirectUDP(reqAddr)
+				if dErr == nil {
+					activeUDPRelays.Add(1)
+					connID := registerConn(func() { _ = local.Close() })
+					go relayDirectDNS(connID, local, directConn, h.router)
+					return true
+				}
+			}
 			h.noteDialResult(false)
 			_ = local.Close()
 			return false
@@ -495,3 +586,53 @@ func relayDirectUDP(connID uint64, local net.Conn, remote net.Conn) {
 	}()
 	<-copyErrChan
 }
+
+func relayDirectDNS(connID uint64, local net.Conn, remote net.Conn, router *ruRouter) {
+	defer unregisterConn(connID)
+	defer activeUDPRelays.Add(-1)
+	defer local.Close()
+	defer remote.Close()
+
+	copyErrChan := make(chan error, 2)
+	go func() {
+		bp := udpBufPool.Get().(*[]byte)
+		defer udpBufPool.Put(bp)
+		buf := *bp
+		for {
+			_ = local.SetReadDeadline(time.Now().Add(udpIdleTimeout))
+			n, err := local.Read(buf)
+			if err != nil {
+				copyErrChan <- err
+				return
+			}
+			_ = remote.SetWriteDeadline(time.Now().Add(udpIdleTimeout))
+			if _, sendErr := remote.Write(buf[:n]); sendErr != nil {
+				copyErrChan <- sendErr
+				return
+			}
+		}
+	}()
+	go func() {
+		bp := udpBufPool.Get().(*[]byte)
+		defer udpBufPool.Put(bp)
+		buf := *bp
+		for {
+			_ = remote.SetReadDeadline(time.Now().Add(udpIdleTimeout))
+			n, err := remote.Read(buf)
+			if err != nil {
+				copyErrChan <- err
+				return
+			}
+			if router != nil {
+				router.observeDNSResponse(buf[:n])
+			}
+			_ = local.SetWriteDeadline(time.Now().Add(udpIdleTimeout))
+			if _, writeErr := local.Write(buf[:n]); writeErr != nil {
+				copyErrChan <- writeErr
+				return
+			}
+		}
+	}()
+	<-copyErrChan
+}
+

@@ -182,3 +182,34 @@ func TestRouterMarkDirectIP(t *testing.T) {
 		t.Errorf("expected %s to be direct after markDirectIP", addr)
 	}
 }
+
+func TestRouterDesyncCandidateIP(t *testing.T) {
+	r := newRURouter(nil, nil, true, nil)
+
+	googleIP := netip.MustParseAddr("142.250.74.14")
+	if !r.isDesyncCandidate(googleIP) {
+		t.Errorf("expected %s to be desync candidate", googleIP)
+	}
+
+	googleIP2 := netip.MustParseAddr("172.217.16.206")
+	if !r.isDesyncCandidate(googleIP2) {
+		t.Errorf("expected %s to be desync candidate", googleIP2)
+	}
+
+	discordIP := netip.MustParseAddr("162.158.5.10")
+	if !r.isDesyncCandidate(discordIP) {
+		t.Errorf("expected %s to be desync candidate", discordIP)
+	}
+
+	nonCandidate := netip.MustParseAddr("93.184.216.34")
+	if r.isDesyncCandidate(nonCandidate) {
+		t.Errorf("expected %s to NOT be desync candidate", nonCandidate)
+	}
+
+	// Когда desync выключен — не кандидат
+	rDisabled := newRURouter([]string{"77.88.0.0/18"}, nil, false, nil)
+	if rDisabled.isDesyncCandidate(googleIP) {
+		t.Errorf("expected %s to NOT be candidate when desync is disabled", googleIP)
+	}
+}
+

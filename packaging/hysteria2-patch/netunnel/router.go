@@ -118,6 +118,56 @@ func (r *ruRouter) isDesyncEnabled() bool {
 	return r != nil && r.desyncEnabled
 }
 
+var desyncCandidatePrefixes = func() []netip.Prefix {
+	raw := []string{
+		// Google / YouTube Global Cache & CDN (AS15169)
+		"142.250.0.0/15",
+		"172.217.0.0/16",
+		"173.194.0.0/16",
+		"74.125.0.0/16",
+		"216.58.192.0/19",
+		"209.85.128.0/17",
+		"64.233.160.0/19",
+		"66.102.0.0/20",
+		"66.249.64.0/20",
+		"72.14.192.0/18",
+		"108.177.0.0/17",
+		"172.253.0.0/16",
+		"216.239.32.0/19",
+		// Discord & Cloudflare media/CDN
+		"162.158.0.0/15",
+		"172.64.0.0/13",
+		"104.16.0.0/13",
+		"104.24.0.0/14",
+		"198.41.128.0/17",
+		// Google IPv6
+		"2a00:1450::/32",
+		"2607:f8b0::/32",
+	}
+	var res []netip.Prefix
+	for _, s := range raw {
+		if p, err := netip.ParsePrefix(s); err == nil {
+			res = append(res, p)
+		}
+	}
+	return res
+}()
+
+func (r *ruRouter) isDesyncCandidate(ip netip.Addr) bool {
+	if r == nil || !r.desyncEnabled || !ip.IsValid() {
+		return false
+	}
+	if r.domains != nil && r.domains.isDirectIP(ip.String()) {
+		return true
+	}
+	for _, p := range desyncCandidatePrefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *ruRouter) getDesyncDomains() []string {
 	if r == nil {
 		return nil
