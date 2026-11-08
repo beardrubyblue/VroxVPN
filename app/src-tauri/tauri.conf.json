@@ -14,8 +14,9 @@
       {
         "label": "main",
         "title": "vrox.vpn",
-        "width": 420,
-        "height": 680
+        "width": 360,
+        "height": 640,
+        "theme": "Dark"
       },
       {
         "label": "tray_popover",
