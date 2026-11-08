@@ -1,0 +1,103 @@
+pub mod ai_routes;
+pub mod dns_audit;
+pub mod ip_consensus;
+pub mod system_checks;
+pub mod types;
+
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
+use types::SecurityAuditReport;
+
+pub async fn run_full_security_audit(
+    client: &reqwest::Client,
+    expected_country: Option<&str>,
+) -> SecurityAuditReport {
+    let (ipv4, ai_routes, direct_apps) = futures::join!(
+        ip_consensus::check_ipv4_consensus(client),
+        ai_routes::check_ai_routes(client),
+        async { system_checks::check_direct_apps() },
+    );
+
+    let exp_country = expected_country.or(ipv4.country_code.as_deref());
+
+    let (ipv6, dns) = futures::join!(
+        ip_consensus::check_ipv6(client, exp_country),
+        dns_audit::check_dns_resolver(client, exp_country),
+    );
+
+    let timezone = system_checks::check_timezone(ipv4.timezone.as_deref());
+
+    let has_leak = ipv6.status == "leaking"
+        || (!dns.matches_exit && dns.dns_ip.is_some())
+        || ai_routes.iter().any(|r| r.status == "blocked");
+
+    let has_warning = !ipv4.is_consistent || !timezone.matches;
+
+    let overall_status = if has_leak {
+        "leak".to_string()
+    } else if has_warning {
+        "warning".to_string()
+    } else {
+        "secure".to_string()
+    };
+
+    let checked_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    SecurityAuditReport {
+        ipv4,
+        ipv6,
+        dns,
+        timezone,
+        ai_routes,
+        direct_apps,
+        overall_status,
+        checked_at,
+    }
+}
+
+pub async fn update_tray_indicator(app: &AppHandle, connected: bool) -> types::IpConsensusResult {
+    let client = reqwest::Client::new();
+    let ipv4 = ip_consensus::check_ipv4_consensus(&client).await;
+
+    let flag = if ipv4.flag.is_empty() {
+        "🌐"
+    } else {
+        &ipv4.flag
+    };
+
+    let ip_str = ipv4.consensus_ip.as_deref().unwrap_or("...");
+    let dot = if connected { "🟢" } else { "⚪" };
+    let formatted_title = format!("{dot} {flag} {ip_str}");
+
+    #[cfg(desktop)]
+    {
+        if let Some(tray) = app.tray_by_id("main") {
+            let _ = tray.set_title(Some(&formatted_title));
+        }
+    }
+
+    let _ = app.emit("security-ip-updated", &ipv4);
+    ipv4
+}
+
+#[tauri::command]
+pub async fn get_security_audit_report(
+    app: AppHandle,
+    expected_country: Option<String>,
+) -> Result<SecurityAuditReport, String> {
+    let client = reqwest::Client::new();
+    let report = run_full_security_audit(&client, expected_country.as_deref()).await;
+    let _ = app.emit("security-audit-report-updated", &report);
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn refresh_tray_ip(
+    app: AppHandle,
+    connected: bool,
+) -> Result<types::IpConsensusResult, String> {
+    Ok(update_tray_indicator(&app, connected).await)
+}

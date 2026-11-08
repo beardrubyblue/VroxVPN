@@ -12,9 +12,22 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "vrox.vpn",
         "width": 420,
         "height": 680
+      },
+      {
+        "label": "tray_popover",
+        "title": "vrox.vpn",
+        "width": 340,
+        "height": 480,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "url": "index.html?view=popover"
       }
     ],
     "security": {

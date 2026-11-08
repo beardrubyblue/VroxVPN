@@ -9,3 +9,4 @@ export { useSettings } from "./useSettings";
 export { useAppBootstrap } from "./useAppBootstrap";
 export { useManualServers, useServerForm, useManualActions } from "./manual";
 export { useAddNode } from "./useAddNode";
+export { useSecurityAudit } from "./useSecurityAudit";

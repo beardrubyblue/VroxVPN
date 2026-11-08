@@ -5,6 +5,8 @@ import { NodesScreen } from "@/components/screens/NodesScreen";
 import { StatsScreen } from "@/components/screens/StatsScreen";
 import { SettingsScreen, type Theme } from "@/components/screens/SettingsScreen";
 import { LogsScreen } from "@/components/screens/LogsScreen";
+import { SecurityScreen } from "@/components/screens/SecurityScreen";
+import { countryCodeFromName } from "@/design/country";
 import { ToastStack } from "@/components/toast";
 import { ViewSwitcher, type Page } from "@/components/ViewSwitcher";
 import {
@@ -17,6 +19,7 @@ import {
   useTrafficStats,
   useAppBootstrap,
   useManualServers,
+  useSecurityAudit,
 } from "@/hooks";
 import "./App.css";
 
@@ -46,6 +49,11 @@ function App() {
   const geo = useGeoUpdates(pushToast);
   useAppBootstrap({ settings, subs, manual, setSelectedServer: connection.setSelectedServer });
 
+  const expectedCountry = connection.selectedServer
+    ? countryCodeFromName(connection.selectedServer.name)
+    : undefined;
+  const audit = useSecurityAudit(connection.status.connected, expectedCountry);
+
   const showTabs = page !== "nodes" && page !== "logs";
 
   const handleOpenLogs = () => {
@@ -64,6 +72,14 @@ function App() {
           server={connection.selectedServer}
           onToggle={connection.toggleConnection}
           onOpenLocations={() => setPage("nodes")}
+        />
+      )}
+
+      {page === "security" && (
+        <SecurityScreen
+          report={audit.report}
+          loading={audit.loading}
+          onRefresh={() => audit.runAudit(expectedCountry)}
         />
       )}
 

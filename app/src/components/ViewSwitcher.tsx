@@ -1,7 +1,8 @@
-export type Page = "shield" | "stats" | "settings" | "nodes" | "logs";
+export type Page = "shield" | "security" | "stats" | "settings" | "nodes" | "logs";
 
 const TABS: { id: Page; label: string }[] = [
   { id: "shield", label: "Shield" },
+  { id: "security", label: "Audit" },
   { id: "stats", label: "Stats" },
   { id: "settings", label: "Settings" },
 ];

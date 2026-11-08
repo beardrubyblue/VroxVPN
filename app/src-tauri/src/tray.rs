@@ -23,12 +23,38 @@ mod desktop_impl {
     pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
         let menu = build_menu(app, false, None, &[])?;
         let mut builder = TrayIconBuilder::with_id("main")
+            .title("⚪ ...")
             .menu(&menu)
+            .show_menu_on_left_click(false)
             .tooltip("vrox.vpn")
             .on_menu_event(|app, event| handle_menu_event(app, event.id.as_ref()))
             .on_tray_icon_event(|tray, event| {
-                if let TrayIconEvent::Click { .. } = event {
-                    if let Some(window) = tray.app_handle().get_webview_window("main") {
+                if let TrayIconEvent::Click { rect, .. } = event {
+                    let app = tray.app_handle();
+                    if let Some(popover) = app.get_webview_window("tray_popover") {
+                        if let Ok(is_visible) = popover.is_visible() {
+                            if is_visible {
+                                let _ = popover.hide();
+                            } else {
+                                let (pos_x, pos_y) = match rect.position {
+                                    tauri::Position::Physical(p) => (p.x as f64, p.y as f64),
+                                    tauri::Position::Logical(l) => (l.x, l.y),
+                                };
+                                let height = match rect.size {
+                                    tauri::Size::Physical(s) => s.height as f64,
+                                    tauri::Size::Logical(s) => s.height,
+                                };
+                                let x = pos_x - 160.0;
+                                let y = pos_y + height + 6.0;
+                                let _ = popover.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                                    x: x as i32,
+                                    y: y as i32,
+                                }));
+                                let _ = popover.show();
+                                let _ = popover.set_focus();
+                            }
+                        }
+                    } else if let Some(window) = app.get_webview_window("main") {
                         let _ = window.show();
                         let _ = window.set_focus();
                     }
@@ -107,6 +133,10 @@ mod desktop_impl {
         if let Some(tray) = app.tray_by_id("main") {
             tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
         }
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = crate::security_audit::update_tray_indicator(&app_handle, connected).await;
+        });
         Ok(())
     }
 }

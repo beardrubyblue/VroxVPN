@@ -5,6 +5,7 @@ import ReactDOM from "react-dom/client";
 // и .woff-фолбэк (~1 МБ мёртвого груза на iOS).
 import "./fonts.css";
 import App from "./App";
+import { TrayPopover } from "./components/TrayPopover";
 
 // Запрет масштабирования жестами (WKWebView на iOS иногда позволяет
 // pinch-зум даже при user-scalable=no в viewport): глушим Safari/WebKit
@@ -24,8 +25,10 @@ document.addEventListener(
   { passive: false },
 );
 
+const isPopover = window.location.search.includes("view=popover");
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    {isPopover ? <TrayPopover /> : <App />}
   </React.StrictMode>,
 );

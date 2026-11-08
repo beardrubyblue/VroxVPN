@@ -147,3 +147,59 @@ export interface LogEntry {
   msg: string;
 }
 
+export interface IpConsensusResult {
+  consensus_ip: string | null;
+  country_code: string | null;
+  country_name: string | null;
+  city: string | null;
+  flag: string;
+  timezone: string | null;
+  service_responses: Record<string, string>;
+  is_consistent: boolean;
+}
+
+export interface Ipv6Result {
+  ip: string | null;
+  country_code: string | null;
+  flag: string | null;
+  status: string; // "ok" | "leaking" | "disabled"
+}
+
+export interface DnsAuditResult {
+  dns_ip: string | null;
+  geo: string | null;
+  country_code: string | null;
+  matches_exit: boolean;
+}
+
+export interface TimezoneResult {
+  client_timezone: string;
+  ip_timezone: string | null;
+  matches: boolean;
+  warning: string | null;
+}
+
+export interface AiRouteResult {
+  service: string;
+  url: string;
+  ip: string | null;
+  loc: string | null;
+  status: string; // "ok" | "error" | "blocked"
+}
+
+export interface DirectAppsAuditResult {
+  system_proxy_set: boolean;
+  details: string;
+}
+
+export interface SecurityAuditReport {
+  ipv4: IpConsensusResult;
+  ipv6: Ipv6Result;
+  dns: DnsAuditResult;
+  timezone: TimezoneResult;
+  ai_routes: AiRouteResult[];
+  direct_apps: DirectAppsAuditResult;
+  overall_status: string; // "secure" | "warning" | "leak"
+  checked_at: number;
+}
+

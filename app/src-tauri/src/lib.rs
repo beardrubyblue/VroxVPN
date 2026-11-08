@@ -1,10 +1,13 @@
 mod app_update;
+mod app_protector;
+mod allowed_rules;
 mod bypass;
 mod commands;
 mod config_gen;
 mod engine;
 mod manual;
 mod log_buffer;
+mod network_detector;
 #[cfg(target_os = "ios")]
 mod mac_window;
 mod resources;
@@ -13,6 +16,7 @@ mod subscription_cache;
 mod traffic_history;
 mod tray;
 mod wireguard;
+pub mod security_audit;
 
 use tauri::Manager;
 
@@ -73,7 +77,23 @@ pub fn run() {
             commands::quit_app,
             commands::get_logs,
             commands::clear_logs,
+            commands::show_main_window,
             tray::sync_tray,
+            security_audit::get_security_audit_report,
+            security_audit::refresh_tray_ip,
+            app_protector::list_protected_apps,
+            app_protector::update_app_protection,
+            app_protector::set_apps_protection_enabled,
+            network_detector::get_current_network,
+            network_detector::add_trusted_network,
+            network_detector::remove_trusted_network,
+            network_detector::list_trusted_networks,
+            allowed_rules::get_allowed_rules,
+            allowed_rules::add_allowed_country,
+            allowed_rules::remove_allowed_country,
+            allowed_rules::add_allowed_ip,
+            allowed_rules::remove_allowed_ip,
+            allowed_rules::check_is_allowed,
         ])
         .setup(|app| {
             // iOS-сборка на Mac: окно можно сузить до ширины iPhone
@@ -92,6 +112,22 @@ pub fn run() {
             engine::cleanup_orphans(app.handle());
             engine::disable_killswitch(app.handle());
             tray::build_tray(app.handle())?;
+            #[cfg(desktop)]
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = security_audit::update_tray_indicator(&handle, false).await;
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                        let connected = {
+                            let state = handle.state::<engine::EngineState>();
+                            let guard = state.0.lock().unwrap();
+                            matches!(&*guard, engine::Slot::Connected(_))
+                        };
+                        let _ = security_audit::update_tray_indicator(&handle, connected).await;
+                    }
+                });
+            }
             if let Some(window) = app.get_webview_window("main") {
                 let window_clone = window.clone();
                 window.on_window_event(move |event| {
@@ -101,6 +137,14 @@ pub fn run() {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                         api.prevent_close();
                         let _ = window_clone.hide();
+                    }
+                });
+            }
+            if let Some(popover) = app.get_webview_window("tray_popover") {
+                let popover_clone = popover.clone();
+                popover.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Focused(false) = event {
+                        let _ = popover_clone.hide();
                     }
                 });
             }

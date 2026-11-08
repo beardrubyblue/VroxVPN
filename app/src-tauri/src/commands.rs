@@ -1,7 +1,7 @@
 //! Tauri-команды, вызываемые фронтендом через invoke().
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::app_update;
 use crate::engine::{self, ActiveConnection, EngineState, Slot};
@@ -74,6 +74,7 @@ pub async fn connect(
                     eprintln!("[killswitch] не удалось включить: {e}");
                 }
             }
+            crate::app_protector::unfreeze_protected_apps(&app);
             Ok(())
         }
         Err(e) => {
@@ -132,6 +133,7 @@ pub async fn disconnect(app: AppHandle, state: State<'_, EngineState>) -> Result
             // best-effort: если kill switch не был включён, это безвредный
             // no-op (см. disable_killswitch)
             engine::disable_killswitch(&app);
+            crate::app_protector::freeze_protected_apps(&app);
             Ok(())
         }
         Err(e) => {
@@ -265,5 +267,16 @@ pub async fn get_logs(app: AppHandle) -> Result<Vec<crate::log_buffer::LogEntry>
 #[tauri::command]
 pub async fn clear_logs(app: AppHandle) -> Result<(), String> {
     engine::clear_logs(&app).await
+}
+
+#[tauri::command]
+pub fn show_main_window(app: AppHandle) {
+    if let Some(popover) = app.get_webview_window("tray_popover") {
+        let _ = popover.hide();
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
