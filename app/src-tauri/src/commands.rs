@@ -280,3 +280,10 @@ pub fn show_main_window(app: AppHandle) {
     }
 }
 
+#[tauri::command]
+pub fn hide_popover(app: AppHandle) {
+    if let Some(popover) = app.get_webview_window("tray_popover") {
+        let _ = popover.hide();
+    }
+}
+

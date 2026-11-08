@@ -36,19 +36,23 @@ mod desktop_impl {
                             if is_visible {
                                 let _ = popover.hide();
                             } else {
-                                let (pos_x, pos_y) = match rect.position {
-                                    tauri::Position::Physical(p) => (p.x as f64, p.y as f64),
-                                    tauri::Position::Logical(l) => (l.x, l.y),
-                                };
-                                let height = match rect.size {
-                                    tauri::Size::Physical(s) => s.height as f64,
-                                    tauri::Size::Logical(s) => s.height,
-                                };
-                                let x = pos_x - 160.0;
-                                let y = pos_y + height + 6.0;
-                                let _ = popover.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
-                                    x: x as i32,
-                                    y: y as i32,
+                                let scale = popover.scale_factor().unwrap_or(2.0);
+                                let logical_pos = rect.position.to_logical::<f64>(scale);
+                                let logical_size = rect.size.to_logical::<f64>(scale);
+                                let mut target_x = (logical_pos.x + logical_size.width / 2.0) - 170.0;
+                                if let Ok(Some(monitor)) = popover.current_monitor() {
+                                    let monitor_size = monitor.size().to_logical::<f64>(scale);
+                                    if target_x + 340.0 > monitor_size.width - 12.0 {
+                                        target_x = monitor_size.width - 340.0 - 12.0;
+                                    }
+                                }
+                                if target_x < 12.0 {
+                                    target_x = 12.0;
+                                }
+                                let target_y = logical_pos.y + logical_size.height + 6.0;
+                                let _ = popover.set_position(tauri::Position::Logical(tauri::LogicalPosition {
+                                    x: target_x,
+                                    y: target_y,
                                 }));
                                 let _ = popover.show();
                                 let _ = popover.set_focus();

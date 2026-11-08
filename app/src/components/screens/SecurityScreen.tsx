@@ -1,5 +1,12 @@
-import { useState } from "react";
-import type { SecurityAuditReport } from "@/types";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  SecurityAuditReport,
+  ProtectedAppItem,
+  AllowedRulesState,
+  CurrentNetworkInfo,
+  TrustedNetworkItem,
+} from "@/types";
 
 interface SecurityScreenProps {
   report: SecurityAuditReport | null;
@@ -7,8 +14,151 @@ interface SecurityScreenProps {
   onRefresh: () => void;
 }
 
+type SecuritySubTab = "audit" | "apps" | "allowed" | "networks";
+
 export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenProps) {
+  const [activeTab, setActiveTab] = useState<SecuritySubTab>("audit");
   const [showIpDetails, setShowIpDetails] = useState(false);
+
+  // Состояние приложений (Process Freeze)
+  const [apps, setApps] = useState<ProtectedAppItem[]>([]);
+  const [globalAppsEnabled, setGlobalAppsEnabled] = useState(true);
+
+  // Состояние правил (Allowed rules)
+  const [rules, setRules] = useState<AllowedRulesState | null>(null);
+  const [newCountry, setNewCountry] = useState("");
+  const [newIp, setNewIp] = useState("");
+
+  // Состояние сетей (Networks)
+  const [currentNet, setCurrentNet] = useState<CurrentNetworkInfo | null>(null);
+  const [trustedNets, setTrustedNets] = useState<TrustedNetworkItem[]>([]);
+  const [netNameInput, setNetNameInput] = useState("Домашняя сеть");
+
+  const loadApps = async () => {
+    try {
+      const res = await invoke<ProtectedAppItem[]>("list_protected_apps");
+      setApps(res);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const loadRules = async () => {
+    try {
+      const res = await invoke<AllowedRulesState>("get_allowed_rules");
+      setRules(res);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const loadNetworks = async () => {
+    try {
+      const net = await invoke<CurrentNetworkInfo>("get_current_network");
+      setCurrentNet(net);
+      const list = await invoke<TrustedNetworkItem[]>("list_trusted_networks");
+      setTrustedNets(list);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadApps();
+    loadRules();
+    loadNetworks();
+  }, []);
+
+  const handleToggleApp = async (appId: string, currentVal: boolean) => {
+    try {
+      const updated = await invoke<ProtectedAppItem[]>("update_app_protection", {
+        appId,
+        enabled: !currentVal,
+      });
+      setApps(updated);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleToggleAllApps = async () => {
+    const nextVal = !globalAppsEnabled;
+    setGlobalAppsEnabled(nextVal);
+    await invoke("set_apps_protection_enabled", { enabled: nextVal });
+    for (const a of apps) {
+      if (a.enabled !== nextVal) {
+        await invoke("update_app_protection", { appId: a.id, enabled: nextVal });
+      }
+    }
+    loadApps();
+  };
+
+  const handleAddCountry = async () => {
+    if (!newCountry.trim()) return;
+    try {
+      const updated = await invoke<AllowedRulesState>("add_allowed_country", { country: newCountry.trim() });
+      setRules(updated);
+      setNewCountry("");
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleRemoveCountry = async (country: string) => {
+    try {
+      const updated = await invoke<AllowedRulesState>("remove_allowed_country", { country });
+      setRules(updated);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleAddIp = async () => {
+    if (!newIp.trim()) return;
+    try {
+      const updated = await invoke<AllowedRulesState>("add_allowed_ip", { ip: newIp.trim() });
+      setRules(updated);
+      setNewIp("");
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleRemoveIp = async (ip: string) => {
+    try {
+      const updated = await invoke<AllowedRulesState>("remove_allowed_ip", { ip });
+      setRules(updated);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleTrustCurrentNetwork = async () => {
+    if (!currentNet?.router_mac) return;
+    try {
+      const updated = await invoke<CurrentNetworkInfo>("add_trusted_network", {
+        mac: currentNet.router_mac,
+        name: netNameInput || "Домашняя сеть",
+      });
+      setCurrentNet(updated);
+      const list = await invoke<TrustedNetworkItem[]>("list_trusted_networks");
+      setTrustedNets(list);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleRemoveTrustedNetwork = async (mac: string) => {
+    try {
+      const updated = await invoke<CurrentNetworkInfo>("remove_trusted_network", { mac });
+      setCurrentNet(updated);
+      const list = await invoke<TrustedNetworkItem[]>("list_trusted_networks");
+      setTrustedNets(list);
+    } catch {
+      /* ignore */
+    }
+  };
 
   const ipv4 = report?.ipv4;
   const ipv6 = report?.ipv6;
@@ -31,255 +181,699 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
     ? new Date(report.checked_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
     : "--:--:--";
 
+  const activeProfile = rules?.profiles.find((p) => p.name === rules.active_profile) ?? rules?.profiles[0];
+
   return (
     <div
       style={{
         flex: 1,
         overflowY: "auto",
-        padding: "calc(env(safe-area-inset-top, 0px) + 20px) 16px 40px",
+        padding: "calc(env(safe-area-inset-top, 0px) + 16px) 16px 40px",
         display: "flex",
         flexDirection: "column",
         gap: 16,
         color: "var(--fg)",
       }}
     >
-      <div>
-        <h1 style={{ fontSize: 24, fontWeight: 700, margin: "0 0 6px 0", letterSpacing: "-0.02em" }}>
-          Проверка
-        </h1>
-        <div style={{ fontSize: 13, color: "var(--fg-muted)", lineHeight: 1.4 }}>
-          Глубокая проверка: мульти-сервисный IP, IPv6, DNS, часовой пояс и маршруты к ИИ-ассистентам.
-        </div>
-      </div>
-
-      {/* Верхний сводный баннер */}
+      {/* Верхний под-селектор вкладок (Kordon Tabs) */}
       <div
         style={{
-          background: "var(--bg-elev-1)",
-          border: `1px solid var(--line)`,
-          borderRadius: 16,
-          padding: 16,
           display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
+          background: "var(--bg-elev-1)",
+          padding: 3,
+          borderRadius: 12,
+          border: "1px solid var(--line)",
+          gap: 2,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        {(
+          [
+            { id: "audit", label: "Проверка" },
+            { id: "apps", label: "Приложения" },
+            { id: "allowed", label: "Разрешено" },
+            { id: "networks", label: "Сети" },
+          ] as const
+        ).map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              style={{
+                flex: 1,
+                padding: "7px 4px",
+                borderRadius: 9,
+                border: "none",
+                background: isActive ? "var(--bg-elev-2)" : "transparent",
+                color: isActive ? "var(--fg)" : "var(--fg-dim)",
+                fontSize: 11,
+                fontWeight: isActive ? 600 : 400,
+                cursor: "pointer",
+                transition: "all 0.2s",
+                boxShadow: isActive ? "0 1px 4px rgba(0,0,0,0.2)" : "none",
+              }}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ── ВКЛАДКА 1: ПРОВЕРКА (DEEP AUDIT) ─────────────────── */}
+      {activeTab === "audit" && (
+        <>
+          <div>
+            <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 4px 0", letterSpacing: "-0.02em" }}>
+              Проверка
+            </h1>
+            <div style={{ fontSize: 12, color: "var(--fg-muted)", lineHeight: 1.4 }}>
+              Глубокая проверка: мульти-сервисный IP, IPv6, DNS, часовой пояс и маршруты к ИИ-ассистентам.
+            </div>
+          </div>
+
+          {/* Верхний сводный баннер */}
           <div
             style={{
-              width: 38,
-              height: 38,
-              borderRadius: "50%",
-              background: `${bannerColor}20`,
-              color: bannerColor,
+              background: "var(--bg-elev-1)",
+              border: `1px solid var(--line)`,
+              borderRadius: 16,
+              padding: 14,
               display: "flex",
               alignItems: "center",
-              justifyContent: "center",
-              fontSize: 18,
-              fontWeight: 700,
+              justifyContent: "space-between",
+              gap: 12,
             }}
           >
-            {isLeak ? "!" : isWarning ? "*" : "✓"}
-          </div>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 600, color: "var(--fg)" }}>{bannerTitle}</div>
-            <div className="mono" style={{ fontSize: 11, color: "var(--fg-dim)", marginTop: 2 }}>
-              Проверено в {checkedTimeStr}
-            </div>
-          </div>
-        </div>
-
-        <button
-          onClick={onRefresh}
-          disabled={loading}
-          style={{
-            padding: "8px 14px",
-            borderRadius: 10,
-            border: "1px solid var(--line-strong)",
-            background: "var(--bg-elev-2)",
-            color: "var(--fg)",
-            fontSize: 12,
-            fontWeight: 500,
-            cursor: loading ? "wait" : "pointer",
-            opacity: loading ? 0.6 : 1,
-            transition: "all 0.2s",
-          }}
-        >
-          {loading ? "Проверка..." : "Проверить ещё раз"}
-        </button>
-      </div>
-
-      {/* Список проверок */}
-      <div
-        style={{
-          background: "var(--bg-elev-1)",
-          border: "1px solid var(--line)",
-          borderRadius: 16,
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        {/* Внешний IP */}
-        <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ color: ipv4?.is_consistent ? "#2ea043" : "#e3a932" }}>
-                {ipv4?.is_consistent ? "✓" : "!"}
-              </span>
-              <span style={{ fontSize: 13, fontWeight: 600 }}>Внешний IP</span>
-            </div>
-            <button
-              onClick={() => setShowIpDetails(!showIpDetails)}
-              style={{
-                background: "transparent",
-                border: "none",
-                fontSize: 11,
-                color: "var(--fg-dim)",
-                cursor: "pointer",
-              }}
-            >
-              {showIpDetails ? "скрыть ответы" : "ответы 5 сервисов"}
-            </button>
-          </div>
-          <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
-            {ipv4?.consensus_ip ?? "Определяется..."} {ipv4?.flag} {ipv4?.country_name ?? ipv4?.country_code}
-          </div>
-          <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 2 }}>
-            {ipv4?.is_consistent
-              ? "Все независимые сервисы видят один и тот же адрес."
-              : "Сервисы проверки видят разные адреса (признак раздельной маршрутизации)."}
-          </div>
-          {showIpDetails && ipv4?.service_responses && (
-            <div
-              style={{
-                marginTop: 8,
-                padding: 10,
-                borderRadius: 8,
-                background: "var(--bg-elev-2)",
-                fontSize: 11,
-                fontFamily: "var(--font-mono)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-              }}
-            >
-              {Object.entries(ipv4.service_responses).map(([k, v]) => (
-                <div key={k} style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "var(--fg-dim)" }}>{k}:</span>
-                  <span>{v}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Программы без прокси */}
-        <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ color: "#2ea043" }}>✓</span>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>Программы без прокси</span>
-          </div>
-          <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 4 }}>
-            {directApps?.details ?? "Системный прокси не задан — весь трафик идёт через адаптер vrox.vpn."}
-          </div>
-        </div>
-
-        {/* IPv6 */}
-        <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ color: ipv6?.status === "leaking" ? "var(--danger)" : "#2ea043" }}>
-              {ipv6?.status === "leaking" ? "!" : "✓"}
-            </span>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>IPv6</span>
-          </div>
-          <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
-            {ipv6?.ip ? `${ipv6.ip} ${ipv6.flag ?? ""} (${ipv6.country_code ?? ""})` : "IPv6 отключён / нет утечки"}
-          </div>
-          <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 2 }}>
-            {ipv6?.status === "leaking"
-              ? "Утечка: реальный IPv6 вашего домашнего провайдера идёт в обход туннеля!"
-              : ipv6?.ip
-                ? "IPv6 выходит через разрешённый адрес узла."
-                : "IPv6 безопасно заблокирован / недоступен."}
-          </div>
-        </div>
-
-        {/* DNS */}
-        <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ color: dns?.matches_exit ? "#2ea043" : "var(--danger)" }}>
-              {dns?.matches_exit ? "✓" : "!"}
-            </span>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>DNS</span>
-          </div>
-          <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
-            {dns?.dns_ip ?? "Защищённый DNS"} {dns?.geo ? `· ${dns.geo}` : ""}
-          </div>
-          <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 2 }}>
-            {dns?.matches_exit
-              ? "DNS-сервер находится в той же стране, что и выходной IP."
-              : "DNS утечка: DNS-запросы идут через сторонний или провайдерский сервер!"}
-          </div>
-        </div>
-
-        {/* Часовой пояс */}
-        <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ color: timezone?.matches ? "#2ea043" : "#e3a932" }}>
-              {timezone?.matches ? "✓" : "*"}
-            </span>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>Часовой пояс</span>
-          </div>
-          <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 4, lineHeight: 1.4 }}>
-            {timezone?.warning ? (
-              <span>{timezone.warning}</span>
-            ) : (
-              <span>Часовой пояс системы ({timezone?.client_timezone}) совпадает с часовым поясом IP.</span>
-            )}
-          </div>
-        </div>
-
-        {/* Маршрут до ИИ-сервисов */}
-        <div style={{ padding: 14 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ color: aiRoutes.every((r) => r.status === "ok") ? "#2ea043" : "#e3a932" }}>
-              {aiRoutes.every((r) => r.status === "ok") ? "✓" : "!"}
-            </span>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>Маршрут до ИИ-сервисов</span>
-          </div>
-          <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 4 }}>
-            Проверка прямого ответа эндпоинтов Claude, ChatGPT, OpenAI и Perplexity:
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-            {aiRoutes.map((r) => (
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <div
-                key={r.service}
                 style={{
-                  padding: "4px 8px",
-                  borderRadius: 6,
-                  background: "var(--bg-elev-2)",
-                  fontSize: 11,
+                  width: 36,
+                  height: 36,
+                  borderRadius: "50%",
+                  background: `${bannerColor}20`,
+                  color: bannerColor,
                   display: "flex",
                   alignItems: "center",
-                  gap: 6,
+                  justifyContent: "center",
+                  fontSize: 16,
+                  fontWeight: 700,
                 }}
               >
-                <span className="mono" style={{ fontWeight: 600 }}>{r.service}</span>
-                <span
+                {isLeak ? "!" : isWarning ? "*" : "✓"}
+              </div>
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{bannerTitle}</div>
+                <div className="mono" style={{ fontSize: 11, color: "var(--fg-dim)", marginTop: 2 }}>
+                  Проверено в {checkedTimeStr}
+                </div>
+              </div>
+            </div>
+
+            <button
+              onClick={onRefresh}
+              disabled={loading}
+              style={{
+                padding: "7px 12px",
+                borderRadius: 9,
+                border: "1px solid var(--line-strong)",
+                background: "var(--bg-elev-2)",
+                color: "var(--fg)",
+                fontSize: 11,
+                fontWeight: 500,
+                cursor: loading ? "wait" : "pointer",
+                opacity: loading ? 0.6 : 1,
+              }}
+            >
+              {loading ? "..." : "Проверить ещё раз"}
+            </button>
+          </div>
+
+          {/* Список проверок */}
+          <div
+            style={{
+              background: "var(--bg-elev-1)",
+              border: "1px solid var(--line)",
+              borderRadius: 16,
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: "column",
+            }}
+          >
+            {/* Внешний IP */}
+            <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ color: ipv4?.is_consistent ? "#2ea043" : "#e3a932" }}>
+                    {ipv4?.is_consistent ? "✓" : "!"}
+                  </span>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>Внешний IP</span>
+                </div>
+                <button
+                  onClick={() => setShowIpDetails(!showIpDetails)}
                   style={{
-                    color: r.status === "ok" ? "#2ea043" : r.status === "blocked" ? "var(--danger)" : "var(--fg-dim)",
-                    fontWeight: 600,
+                    background: "transparent",
+                    border: "none",
+                    fontSize: 11,
+                    color: "var(--fg-dim)",
+                    cursor: "pointer",
                   }}
                 >
-                  {r.loc ? `${r.loc}` : r.status}
+                  {showIpDetails ? "скрыть ответы" : "ответы 5 зеркал"}
+                </button>
+              </div>
+              <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
+                {ipv4?.consensus_ip ?? "Определяется..."} {ipv4?.flag} {ipv4?.country_name ?? ipv4?.country_code}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 2 }}>
+                {ipv4?.is_consistent
+                  ? "Все сервисы видят один адрес, и он разрешён."
+                  : "Сервисы проверки видят разные адреса (признак раздельной маршрутизации)."}
+              </div>
+              {showIpDetails && ipv4?.service_responses && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: 8,
+                    borderRadius: 8,
+                    background: "var(--bg-elev-2)",
+                    fontSize: 11,
+                    fontFamily: "var(--font-mono)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 3,
+                  }}
+                >
+                  {Object.entries(ipv4.service_responses).map(([k, v]) => (
+                    <div key={k} style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ color: "var(--fg-dim)" }}>{k}:</span>
+                      <span>{v}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Программы без прокси */}
+            <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ color: "#2ea043" }}>✓</span>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Программы без прокси</span>
+              </div>
+              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 4 }}>
+                {directApps?.details ?? "Системный прокси не задан — все программы идут одним путём через адаптер vrox.vpn."}
+              </div>
+            </div>
+
+            {/* IPv6 */}
+            <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ color: ipv6?.status === "leaking" ? "var(--danger)" : "#2ea043" }}>
+                  {ipv6?.status === "leaking" ? "!" : "✓"}
                 </span>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>IPv6</span>
+              </div>
+              <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
+                {ipv6?.ip ? `${ipv6.ip} ${ipv6.flag ?? ""} (${ipv6.country_code ?? ""})` : "IPv6 отключён / нет утечки"}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 2 }}>
+                {ipv6?.status === "leaking"
+                  ? "Утечка: реальный IPv6 вашего домашнего провайдера идёт в обход туннеля!"
+                  : ipv6?.ip
+                    ? "IPv6 выходит через разрешённый адрес узла."
+                    : "IPv6 безопасно заблокирован / недоступен."}
+              </div>
+            </div>
+
+            {/* DNS */}
+            <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ color: dns?.matches_exit ? "#2ea043" : "var(--danger)" }}>
+                  {dns?.matches_exit ? "✓" : "!"}
+                </span>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>DNS</span>
+              </div>
+              <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
+                {dns?.dns_ip ?? "Защищённый DNS"} {dns?.geo ? `· ${dns.geo}` : ""}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 2 }}>
+                {dns?.matches_exit
+                  ? "DNS-сервер в той же стране, что и IP."
+                  : "DNS утечка: DNS-запросы идут через сторонний или провайдерский сервер!"}
+              </div>
+            </div>
+
+            {/* Часовой пояс */}
+            <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ color: timezone?.matches ? "#2ea043" : "#e3a932" }}>
+                  {timezone?.matches ? "✓" : "*"}
+                </span>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Часовой пояс</span>
+              </div>
+              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 4, lineHeight: 1.4 }}>
+                {timezone?.warning ? (
+                  <span>{timezone.warning}</span>
+                ) : (
+                  <span>Часовой пояс системы ({timezone?.client_timezone}) совпадает с часовым поясом IP.</span>
+                )}
+              </div>
+            </div>
+
+            {/* Маршрут до ИИ-сервисов */}
+            <div style={{ padding: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ color: aiRoutes.every((r) => r.status === "ok") ? "#2ea043" : "#e3a932" }}>
+                  {aiRoutes.every((r) => r.status === "ok") ? "✓" : "!"}
+                </span>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Маршрут до ИИ-сервисов</span>
+              </div>
+              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 4 }}>
+                Проверка прямого ответа эндпоинтов Claude, ChatGPT, OpenAI и Perplexity:
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                {aiRoutes.map((r) => (
+                  <div
+                    key={r.service}
+                    style={{
+                      padding: "4px 8px",
+                      borderRadius: 6,
+                      background: "var(--bg-elev-2)",
+                      fontSize: 11,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <span className="mono" style={{ fontWeight: 600 }}>{r.service}</span>
+                    <span
+                      style={{
+                        color: r.status === "ok" ? "#2ea043" : r.status === "blocked" ? "var(--danger)" : "var(--fg-dim)",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {r.loc ? `${r.loc}` : r.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── ВКЛАДКА 2: ПРИЛОЖЕНИЯ (PROCESS FREEZE) ───────────── */}
+      {activeTab === "apps" && (
+        <>
+          <div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 4px 0", letterSpacing: "-0.02em" }}>
+                Приложения
+              </h1>
+              <button
+                onClick={handleToggleAllApps}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "var(--fg-dim)",
+                  fontSize: 11,
+                  cursor: "pointer",
+                }}
+              >
+                {globalAppsEnabled ? "Отключить все" : "Защищать все"}
+              </button>
+            </div>
+            <div style={{ fontSize: 12, color: "var(--fg-muted)", lineHeight: 1.4 }}>
+              vrox.vpn замораживает (SIGSTOP) выбранные программы, когда сеть или IP не те. При включении разрешённой сети программы продолжают работу.
+            </div>
+          </div>
+
+          <div
+            style={{
+              background: "var(--bg-elev-1)",
+              border: "1px solid var(--line)",
+              borderRadius: 16,
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: "column",
+            }}
+          >
+            {apps.map((app, idx) => (
+              <div
+                key={app.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "13px 16px",
+                  borderBottom: idx < apps.length - 1 ? "1px solid var(--line)" : "none",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{app.name}</div>
+                  <div className="mono" style={{ fontSize: 10, color: "var(--fg-dim)", marginTop: 2 }}>
+                    {app.is_frozen
+                      ? "❄️ заморожено (SIGSTOP)"
+                      : app.is_running
+                        ? "🟢 запущено"
+                        : "⚪ не запущено"}
+                  </div>
+                </div>
+
+                <div
+                  onClick={() => handleToggleApp(app.id, app.enabled)}
+                  style={{
+                    width: 38,
+                    height: 22,
+                    borderRadius: 999,
+                    background: app.enabled ? "var(--fg)" : "var(--line-strong)",
+                    padding: 2,
+                    cursor: "pointer",
+                    transition: "background 0.2s",
+                    display: "flex",
+                    alignItems: "center",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: "50%",
+                      background: app.enabled ? "var(--bg)" : "var(--bg-elev-1)",
+                      transform: `translateX(${app.enabled ? 16 : 0}px)`,
+                      transition: "transform 0.2s",
+                    }}
+                  />
+                </div>
               </div>
             ))}
           </div>
-        </div>
-      </div>
+        </>
+      )}
+
+      {/* ── ВКЛАДКА 3: РАЗРЕШЕНО (ALLOWED RULES) ─────────────── */}
+      {activeTab === "allowed" && (
+        <>
+          <div>
+            <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 4px 0", letterSpacing: "-0.02em" }}>
+              Разрешено
+            </h1>
+            <div style={{ fontSize: 12, color: "var(--fg-muted)", lineHeight: 1.4 }}>
+              Где приложениям можно работать. Если страна или IP подходят — программы работают свободно.
+            </div>
+          </div>
+
+          {/* Страны */}
+          <div
+            style={{
+              background: "var(--bg-elev-1)",
+              border: "1px solid var(--line)",
+              borderRadius: 16,
+              padding: 14,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Страны</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {activeProfile?.allowed_countries.map((c) => (
+                <div
+                  key={c}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "4px 10px",
+                    borderRadius: 8,
+                    background: "var(--bg-elev-2)",
+                    fontSize: 12,
+                    border: "1px solid var(--line)",
+                  }}
+                >
+                  <span>{c}</span>
+                  <button
+                    onClick={() => handleRemoveCountry(c)}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "var(--fg-dim)",
+                      cursor: "pointer",
+                      fontSize: 12,
+                      padding: 0,
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+              <input
+                type="text"
+                placeholder="Код страны (например DE, NL, US)"
+                value={newCountry}
+                onChange={(e) => setNewCountry(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleAddCountry()}
+                style={{
+                  flex: 1,
+                  background: "var(--bg-elev-2)",
+                  border: "1px solid var(--line)",
+                  borderRadius: 8,
+                  padding: "8px 12px",
+                  color: "var(--fg)",
+                  fontSize: 12,
+                }}
+              />
+              <button
+                onClick={handleAddCountry}
+                style={{
+                  background: "var(--fg)",
+                  color: "var(--bg)",
+                  border: "none",
+                  borderRadius: 8,
+                  padding: "8px 14px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Добавить
+              </button>
+            </div>
+          </div>
+
+          {/* IP и подсети */}
+          <div
+            style={{
+              background: "var(--bg-elev-1)",
+              border: "1px solid var(--line)",
+              borderRadius: 16,
+              padding: 14,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 600 }}>IP и подсети</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {activeProfile?.allowed_ips.map((ip) => (
+                <div
+                  key={ip}
+                  className="mono"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "4px 10px",
+                    borderRadius: 8,
+                    background: "var(--bg-elev-2)",
+                    fontSize: 11,
+                    border: "1px solid var(--line)",
+                  }}
+                >
+                  <span>{ip}</span>
+                  <button
+                    onClick={() => handleRemoveIp(ip)}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "var(--fg-dim)",
+                      cursor: "pointer",
+                      fontSize: 12,
+                      padding: 0,
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+              <input
+                type="text"
+                placeholder="203.0.113.42 или 203.0.113.0/24"
+                value={newIp}
+                onChange={(e) => setNewIp(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleAddIp()}
+                style={{
+                  flex: 1,
+                  background: "var(--bg-elev-2)",
+                  border: "1px solid var(--line)",
+                  borderRadius: 8,
+                  padding: "8px 12px",
+                  color: "var(--fg)",
+                  fontSize: 12,
+                }}
+              />
+              <button
+                onClick={handleAddIp}
+                style={{
+                  background: "var(--fg)",
+                  color: "var(--bg)",
+                  border: "none",
+                  borderRadius: 8,
+                  padding: "8px 14px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Добавить
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── ВКЛАДКА 4: СЕТИ (TRUSTED NETWORKS) ───────────────── */}
+      {activeTab === "networks" && (
+        <>
+          <div>
+            <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 4px 0", letterSpacing: "-0.02em" }}>
+              Сети
+            </h1>
+            <div style={{ fontSize: 12, color: "var(--fg-muted)", lineHeight: 1.4 }}>
+              В доверенных сетях (дом, офис) приложения работают без проверки IP. Сеть узнаётся по MAC-адресу роутера.
+            </div>
+          </div>
+
+          {/* Текущая сеть */}
+          <div
+            style={{
+              background: "var(--bg-elev-1)",
+              border: "1px solid var(--line)",
+              borderRadius: 16,
+              padding: 14,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Текущая сеть</div>
+            <div className="mono" style={{ fontSize: 12, color: "var(--fg)" }}>
+              Роутер: {currentNet?.router_mac ?? "Не определён"}
+            </div>
+            {currentNet?.router_ip && (
+              <div className="mono" style={{ fontSize: 11, color: "var(--fg-dim)" }}>
+                IP шлюза: {currentNet.router_ip} ({currentNet.interface ?? "en0"})
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+              <input
+                type="text"
+                placeholder="Название, например «Дом»"
+                value={netNameInput}
+                onChange={(e) => setNetNameInput(e.target.value)}
+                style={{
+                  flex: 1,
+                  background: "var(--bg-elev-2)",
+                  border: "1px solid var(--line)",
+                  borderRadius: 8,
+                  padding: "8px 12px",
+                  color: "var(--fg)",
+                  fontSize: 12,
+                }}
+              />
+              <button
+                onClick={handleTrustCurrentNetwork}
+                disabled={!currentNet?.router_mac}
+                style={{
+                  background: currentNet?.is_trusted ? "#2ea043" : "var(--fg)",
+                  color: "var(--bg)",
+                  border: "none",
+                  borderRadius: 8,
+                  padding: "8px 14px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: currentNet?.router_mac ? "pointer" : "default",
+                  opacity: currentNet?.router_mac ? 1 : 0.5,
+                }}
+              >
+                {currentNet?.is_trusted ? "Доверена ✓" : "Доверять этой сети"}
+              </button>
+            </div>
+          </div>
+
+          {/* Доверенные сети */}
+          <div
+            style={{
+              background: "var(--bg-elev-1)",
+              border: "1px solid var(--line)",
+              borderRadius: 16,
+              padding: 14,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Доверенные сети</div>
+            {trustedNets.length === 0 ? (
+              <div style={{ fontSize: 12, color: "var(--fg-dim)", padding: "8px 0" }}>
+                Доверенных сетей пока нет
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {trustedNets.map((t) => (
+                  <div
+                    key={t.mac}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "8px 12px",
+                      borderRadius: 8,
+                      background: "var(--bg-elev-2)",
+                      border: "1px solid var(--line)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>{t.name}</div>
+                      <div className="mono" style={{ fontSize: 10, color: "var(--fg-dim)" }}>
+                        {t.mac}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handleRemoveTrustedNetwork(t.mac)}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--danger)",
+                        cursor: "pointer",
+                        fontSize: 11,
+                      }}
+                    >
+                      Удалить
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

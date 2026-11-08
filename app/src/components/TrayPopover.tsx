@@ -1,12 +1,20 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import type { SecurityAuditReport, IpConsensusResult, ConnectionStatus } from "@/types";
+import { listen, emit } from "@tauri-apps/api/event";
+import type {
+  SecurityAuditReport,
+  IpConsensusResult,
+  ConnectionStatus,
+  ProtectedAppItem,
+  CurrentNetworkInfo,
+} from "@/types";
 
 export function TrayPopover() {
   const [status, setStatus] = useState<ConnectionStatus>({ connected: false, server_name: null });
   const [report, setReport] = useState<SecurityAuditReport | null>(null);
   const [loading, setLoading] = useState(false);
+  const [protectedApps, setProtectedApps] = useState<ProtectedAppItem[]>([]);
+  const [networkInfo, setNetworkInfo] = useState<CurrentNetworkInfo | null>(null);
 
   const fetchStatus = async () => {
     try {
@@ -29,10 +37,31 @@ export function TrayPopover() {
     }
   };
 
+  const fetchExtraInfo = async () => {
+    try {
+      const apps = await invoke<ProtectedAppItem[]>("list_protected_apps");
+      setProtectedApps(apps);
+    } catch {
+      /* ignore */
+    }
+    try {
+      const net = await invoke<CurrentNetworkInfo>("get_current_network");
+      setNetworkInfo(net);
+    } catch {
+      /* ignore */
+    }
+  };
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchStatus();
     fetchAudit();
+    fetchExtraInfo();
+
+    const handleBlur = () => {
+      invoke("hide_popover");
+    };
+    window.addEventListener("blur", handleBlur);
 
     const unlistenStatus = listen("vpn-disconnected-unexpectedly", () => {
       fetchStatus();
@@ -44,6 +73,7 @@ export function TrayPopover() {
     });
 
     return () => {
+      window.removeEventListener("blur", handleBlur);
       unlistenStatus.then((fn) => fn());
       unlistenIp.then((fn) => fn());
     };
@@ -54,11 +84,25 @@ export function TrayPopover() {
   };
 
   const handleToggle = async () => {
-    if (status.connected) {
-      await invoke("disconnect");
+    await emit("tray-toggle-connection");
+    setTimeout(() => {
+      fetchStatus();
+      fetchAudit();
+    }, 600);
+  };
+
+  const handleTrustNetwork = async () => {
+    if (networkInfo?.router_mac) {
+      try {
+        const updated = await invoke<CurrentNetworkInfo>("add_trusted_network", {
+          mac: networkInfo.router_mac,
+          name: networkInfo.trusted_name ?? "Домашняя сеть",
+        });
+        setNetworkInfo(updated);
+      } catch {
+        /* ignore */
+      }
     }
-    fetchStatus();
-    fetchAudit();
   };
 
   const ipv4 = report?.ipv4;
@@ -67,17 +111,18 @@ export function TrayPopover() {
   const timezone = report?.timezone;
 
   const isConnected = status.connected;
+  const runningProtected = protectedApps.filter((a) => a.enabled && a.is_running);
 
   return (
     <div
       style={{
         width: "100%",
         height: "100vh",
-        background: "rgba(15, 15, 15, 0.94)",
-        backdropFilter: "blur(24px)",
-        WebkitBackdropFilter: "blur(24px)",
+        background: "rgba(18, 18, 18, 0.96)",
+        backdropFilter: "blur(28px)",
+        WebkitBackdropFilter: "blur(28px)",
         border: "1px solid rgba(255, 255, 255, 0.12)",
-        borderRadius: 18,
+        borderRadius: 20,
         display: "flex",
         flexDirection: "column",
         padding: 16,
@@ -89,38 +134,44 @@ export function TrayPopover() {
       }}
     >
       {/* Шапка */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <div
             style={{
-              width: 10,
-              height: 10,
+              width: 9,
+              height: 9,
               borderRadius: "50%",
               background: isConnected ? "#2ea043" : "#737371",
+              boxShadow: isConnected ? "0 0 8px rgba(46,160,67,0.6)" : "none",
             }}
           />
           <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.02em" }}>vrox.vpn</span>
         </div>
         <button
           onClick={handleOpenMain}
+          title="Открыть главное окно"
           style={{
             background: "transparent",
-            border: "none",
+            border: "1px solid rgba(255, 255, 255, 0.12)",
+            borderRadius: 6,
             color: "var(--fg-dim, #a0a0a0)",
             cursor: "pointer",
-            fontSize: 12,
-            padding: "4px 8px",
+            fontSize: 11,
+            padding: "3px 7px",
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
           }}
         >
-          Панель ↗
+          <span>⤢</span>
         </button>
       </div>
 
-      {/* Главная карточка статуса */}
+      {/* Главная карточка статуса (Hero Card) */}
       <div
         style={{
-          background: isConnected ? "rgba(46, 160, 67, 0.1)" : "rgba(255, 255, 255, 0.04)",
-          border: isConnected ? "1px solid rgba(46, 160, 67, 0.3)" : "1px solid rgba(255, 255, 255, 0.08)",
+          background: isConnected ? "rgba(46, 160, 67, 0.12)" : "rgba(255, 255, 255, 0.04)",
+          border: isConnected ? "1px solid rgba(46, 160, 67, 0.35)" : "1px solid rgba(255, 255, 255, 0.08)",
           borderRadius: 14,
           padding: 14,
           display: "flex",
@@ -148,41 +199,116 @@ export function TrayPopover() {
             fontWeight: 800,
             letterSpacing: "-0.02em",
             fontFamily: "var(--font-mono, monospace)",
-            margin: "4px 0",
+            margin: "2px 0 4px",
           }}
         >
-          {ipv4?.consensus_ip ?? "Загрузка..."}
+          {ipv4?.consensus_ip ?? "Определяется..."}
         </div>
 
         {/* Чипы статуса */}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-          {ipv6?.ip && (
-            <div style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(255,255,255,0.06)" }}>
-              IPv6: {ipv6.country_code ?? "OK"}
-            </div>
-          )}
-          {dns?.matches_exit && (
-            <div style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(46, 160, 67, 0.2)", color: "#2ea043" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          <div
+            style={{
+              fontSize: 10,
+              padding: "2px 7px",
+              borderRadius: 5,
+              background: "rgba(255,255,255,0.06)",
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <span>☁️</span>
+            <span>vroxcore {isConnected ? "на связи" : "готов"}</span>
+          </div>
+
+          <div
+            style={{
+              fontSize: 10,
+              padding: "2px 7px",
+              borderRadius: 5,
+              background: ipv6?.status === "leaking" ? "rgba(235, 59, 59, 0.2)" : "rgba(255,255,255,0.06)",
+              color: ipv6?.status === "leaking" ? "var(--danger)" : "inherit",
+            }}
+          >
+            IPv6: {ipv6?.country_code ?? (ipv6?.status === "disabled" ? "выкл" : "OK")}
+          </div>
+
+          {dns?.matches_exit ? (
+            <div
+              style={{
+                fontSize: 10,
+                padding: "2px 7px",
+                borderRadius: 5,
+                background: "rgba(46, 160, 67, 0.2)",
+                color: "#2ea043",
+              }}
+            >
               ✓ DNS в той же стране
             </div>
+          ) : (
+            dns && (
+              <div
+                style={{
+                  fontSize: 10,
+                  padding: "2px 7px",
+                  borderRadius: 5,
+                  background: "rgba(235, 59, 59, 0.2)",
+                  color: "var(--danger)",
+                }}
+              >
+                ! Сторонний DNS
+              </div>
+            )
           )}
+
           {timezone && !timezone.matches && (
-            <div style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(227, 169, 50, 0.2)", color: "#e3a932" }}>
+            <div
+              style={{
+                fontSize: 10,
+                padding: "2px 7px",
+                borderRadius: 5,
+                background: "rgba(227, 169, 50, 0.2)",
+                color: "#e3a932",
+              }}
+            >
               ! Часовой пояс выдаёт VPN
             </div>
           )}
         </div>
       </div>
 
-      {/* Быстрые действия */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 14 }}>
+      {/* Блок ЗАЩИЩАЮ */}
+      <div style={{ margin: "12px 2px 4px" }}>
+        <div
+          className="mono"
+          style={{
+            fontSize: 9,
+            fontWeight: 700,
+            letterSpacing: "0.14em",
+            color: "var(--fg-dim, #737373)",
+            textTransform: "uppercase",
+            marginBottom: 4,
+          }}
+        >
+          Защищаю
+        </div>
+        <div style={{ fontSize: 11, color: "var(--fg-muted, #a0a0a0)" }}>
+          {runningProtected.length > 0
+            ? `Активны: ${runningProtected.map((a) => a.name).join(", ")}`
+            : "Защищаемые приложения не запущены"}
+        </div>
+      </div>
+
+      {/* Быстрые 3 действия */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 10 }}>
         <button
           onClick={handleToggle}
           style={{
             background: "rgba(255, 255, 255, 0.05)",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
+            border: "1px solid rgba(255, 255, 255, 0.1)",
             borderRadius: 10,
-            padding: "10px 4px",
+            padding: "9px 4px",
             color: "var(--fg, #ffffff)",
             fontSize: 11,
             cursor: "pointer",
@@ -192,7 +318,7 @@ export function TrayPopover() {
             gap: 4,
           }}
         >
-          <span>{isConnected ? "⏸" : "▶"}</span>
+          <span style={{ fontSize: 14 }}>{isConnected ? "⏸" : "▶"}</span>
           <span>{isConnected ? "Пауза" : "Включить"}</span>
         </button>
 
@@ -201,9 +327,9 @@ export function TrayPopover() {
           disabled={loading}
           style={{
             background: "rgba(255, 255, 255, 0.05)",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
+            border: "1px solid rgba(255, 255, 255, 0.1)",
             borderRadius: 10,
-            padding: "10px 4px",
+            padding: "9px 4px",
             color: "var(--fg, #ffffff)",
             fontSize: 11,
             cursor: loading ? "wait" : "pointer",
@@ -213,17 +339,17 @@ export function TrayPopover() {
             gap: 4,
           }}
         >
-          <span>🔄</span>
-          <span>{loading ? "..." : "Проверить"}</span>
+          <span style={{ fontSize: 14 }}>🔄</span>
+          <span>{loading ? "..." : "Проверить IP"}</span>
         </button>
 
         <button
-          onClick={handleOpenMain}
+          onClick={handleTrustNetwork}
           style={{
-            background: "rgba(255, 255, 255, 0.05)",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
+            background: networkInfo?.is_trusted ? "rgba(46, 160, 67, 0.15)" : "rgba(255, 255, 255, 0.05)",
+            border: networkInfo?.is_trusted ? "1px solid rgba(46, 160, 67, 0.35)" : "1px solid rgba(255, 255, 255, 0.1)",
             borderRadius: 10,
-            padding: "10px 4px",
+            padding: "9px 4px",
             color: "var(--fg, #ffffff)",
             fontSize: 11,
             cursor: "pointer",
@@ -233,31 +359,61 @@ export function TrayPopover() {
             gap: 4,
           }}
         >
-          <span>🛡</span>
-          <span>Аудит</span>
+          <span style={{ fontSize: 14 }}>🏠</span>
+          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "90%" }}>
+            {networkInfo?.is_trusted ? "Доверенная ✓" : "Доверять сети"}
+          </span>
         </button>
       </div>
 
       {/* Футер */}
-      <div style={{ marginTop: "auto", borderTop: "1px solid rgba(255, 255, 255, 0.08)", paddingTop: 12 }}>
+      <div
+        style={{
+          marginTop: "auto",
+          borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+          paddingTop: 10,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
         <button
           onClick={handleOpenMain}
           style={{
-            width: "100%",
             background: "transparent",
             border: "none",
             color: "var(--fg, #ffffff)",
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: 600,
             cursor: "pointer",
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
+            gap: 6,
+            padding: 0,
           }}
         >
           <span>Открыть панель</span>
           <span>→</span>
         </button>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div
+            style={{
+              fontSize: 10,
+              padding: "2px 6px",
+              borderRadius: 4,
+              background: "rgba(255, 255, 255, 0.06)",
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              color: "var(--fg-dim, #888)",
+            }}
+          >
+            <span>☁️</span>
+            <span>vroxcore</span>
+            <span style={{ color: isConnected ? "#2ea043" : "#888" }}>●</span>
+          </div>
+        </div>
       </div>
     </div>
   );

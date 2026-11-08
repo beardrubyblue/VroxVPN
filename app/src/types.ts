@@ -203,3 +203,39 @@ export interface SecurityAuditReport {
   checked_at: number;
 }
 
+export interface ProtectedAppItem {
+  id: string;
+  name: string;
+  category: string;
+  process_patterns: string[];
+  enabled: boolean;
+  is_running: boolean;
+  is_frozen: boolean;
+}
+
+export interface CurrentNetworkInfo {
+  router_mac: string | null;
+  router_ip: string | null;
+  interface: string | null;
+  is_trusted: boolean;
+  trusted_name: string | null;
+}
+
+export interface TrustedNetworkItem {
+  mac: string;
+  name: string;
+  added_at: number;
+}
+
+export interface RuleProfile {
+  name: string;
+  allowed_countries: string[];
+  allowed_ips: string[];
+}
+
+export interface AllowedRulesState {
+  active_profile: string;
+  profiles: RuleProfile[];
+}
+
+

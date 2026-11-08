@@ -78,6 +78,7 @@ pub fn run() {
             commands::get_logs,
             commands::clear_logs,
             commands::show_main_window,
+            commands::hide_popover,
             tray::sync_tray,
             security_audit::get_security_audit_report,
             security_audit::refresh_tray_ip,
