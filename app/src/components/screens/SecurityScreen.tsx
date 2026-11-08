@@ -204,14 +204,18 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
           flex: 1,
           minHeight: 0,
           overflowY: "auto",
-          padding: "calc(env(safe-area-inset-top, 0px) + 16px) 16px 80px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 16,
-          color: "var(--fg)",
         }}
       >
-      {/* Верхний под-селектор вкладок (Kordon Tabs) */}
+        <div
+          style={{
+            padding: "calc(env(safe-area-inset-top, 0px) + 16px) 16px 100px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 16,
+            color: "var(--fg)",
+          }}
+        >
+          {/* Верхний под-селектор вкладок (Kordon Tabs) */}
       <div
         style={{
           display: "flex",
@@ -892,6 +896,7 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
           </div>
         </>
       )}
+        </div>
       </div>
     </div>
   );

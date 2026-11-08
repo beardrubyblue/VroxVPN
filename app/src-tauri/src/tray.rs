@@ -12,7 +12,7 @@
 #[cfg(desktop)]
 mod desktop_impl {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-    use tauri::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
     const TOGGLE_ID: &str = "tray_toggle";
@@ -29,7 +29,13 @@ mod desktop_impl {
             .tooltip("vrox.vpn")
             .on_menu_event(|app, event| handle_menu_event(app, event.id.as_ref()))
             .on_tray_icon_event(|tray, event| {
-                if let TrayIconEvent::Click { rect, .. } = event {
+                if let TrayIconEvent::Click {
+                    rect,
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
                     let app = tray.app_handle();
                     if let Some(popover) = app.get_webview_window("tray_popover") {
                         if let Ok(is_visible) = popover.is_visible() {

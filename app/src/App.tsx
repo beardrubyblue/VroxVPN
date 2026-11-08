@@ -64,11 +64,23 @@ function App() {
   };
 
   return (
-    <div className={`window vrox-${theme}`}>
+    <div className={`window vrox-${theme} ${isDesktop ? "is-desktop" : ""}`}>
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
       {isDesktop && (
-        <div data-tauri-drag-region className="macos-drag-header">
+        <div
+          data-tauri-drag-region
+          className="macos-drag-header"
+          onMouseDown={(e) => {
+            if (e.buttons === 1) {
+              import("@tauri-apps/api/webviewWindow")
+                .then(({ getCurrentWebviewWindow }) => {
+                  getCurrentWebviewWindow().startDragging();
+                })
+                .catch(() => {});
+            }
+          }}
+        >
           <span className="macos-drag-title">vrox.vpn</span>
         </div>
       )}

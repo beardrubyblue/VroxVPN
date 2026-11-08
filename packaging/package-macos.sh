@@ -35,4 +35,9 @@ codesign --force --options runtime --sign "$SIGN_IDENTITY" \
 echo "==> Verifying signatures..."
 codesign --verify --deep --strict --verbose=2 "$BUNDLE_APP"
 
+echo "==> Registering extension with pluginkit..."
+pluginkit -r /Applications/vrox.vpn.ios.app/Wrapper/vrox.vpn.app/PlugIns/VroxTunnelExtension.appex 2>/dev/null || true
+pluginkit -a "$BUNDLE_APP/Contents/PlugIns/VroxTunnelExtension.appex" 2>/dev/null || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$BUNDLE_APP" 2>/dev/null || true
+
 echo "==> Done! App bundle is ready at: $BUNDLE_APP"

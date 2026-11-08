@@ -60,6 +60,7 @@
   justify-content: center;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-app-region: drag;
   background: var(--bg);
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   position: relative;
@@ -143,7 +144,6 @@ textarea {
 /* Экран — вертикальная колонка во всю высоту */
 .vrox-screen {
   width: 100%;
-  height: 100%;
   flex: 1;
   min-height: 0;
   background: var(--bg);
@@ -156,10 +156,31 @@ textarea {
 
 .scrollable {
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   scrollbar-width: none;
 }
 .scrollable::-webkit-scrollbar {
   display: none;
+}
+
+.is-desktop .scrollable {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+.is-desktop .scrollable::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+}
+.is-desktop .scrollable::-webkit-scrollbar-track {
+  background: transparent;
+}
+.is-desktop .scrollable::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+}
+.is-desktop .scrollable::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.45);
 }
 
 /* Tag / pill — моно-капс лейбл в рамке */
