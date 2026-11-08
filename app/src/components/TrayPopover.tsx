@@ -30,6 +30,7 @@ export function TrayPopover() {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchStatus();
     fetchAudit();
 

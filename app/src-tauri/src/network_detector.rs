@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+#[cfg(target_os = "macos")]
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -37,6 +38,7 @@ pub fn detect_router() -> Option<(String, String, String)> {
     None
 }
 
+#[cfg(target_os = "macos")]
 fn parse_arp_line(line: &str) -> Option<(String, String, String)> {
     let open_paren = line.find('(')?;
     let close_paren = line.find(')')?;

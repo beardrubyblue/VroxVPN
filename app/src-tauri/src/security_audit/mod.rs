@@ -58,22 +58,23 @@ pub async fn run_full_security_audit(
     }
 }
 
-pub async fn update_tray_indicator(app: &AppHandle, connected: bool) -> types::IpConsensusResult {
+pub async fn update_tray_indicator(
+    app: &AppHandle,
+    #[allow(unused)] connected: bool,
+) -> types::IpConsensusResult {
     let client = reqwest::Client::new();
     let ipv4 = ip_consensus::check_ipv4_consensus(&client).await;
 
-    let flag = if ipv4.flag.is_empty() {
-        "🌐"
-    } else {
-        &ipv4.flag
-    };
-
-    let ip_str = ipv4.consensus_ip.as_deref().unwrap_or("...");
-    let dot = if connected { "🟢" } else { "⚪" };
-    let formatted_title = format!("{dot} {flag} {ip_str}");
-
     #[cfg(desktop)]
     {
+        let flag = if ipv4.flag.is_empty() {
+            "🌐"
+        } else {
+            &ipv4.flag
+        };
+        let ip_str = ipv4.consensus_ip.as_deref().unwrap_or("...");
+        let dot = if connected { "🟢" } else { "⚪" };
+        let formatted_title = format!("{dot} {flag} {ip_str}");
         if let Some(tray) = app.tray_by_id("main") {
             let _ = tray.set_title(Some(&formatted_title));
         }

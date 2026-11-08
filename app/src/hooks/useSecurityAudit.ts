@@ -26,6 +26,7 @@ export function useSecurityAudit(connected: boolean, expectedCountry?: string) {
   );
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     runAudit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
