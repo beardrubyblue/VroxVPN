@@ -51,6 +51,33 @@
   --accent-fg: #000000;
 }
 
+.macos-drag-header {
+  height: 32px;
+  min-height: 32px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-user-select: none;
+  background: var(--bg);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  position: relative;
+  z-index: 100;
+  cursor: -webkit-grab;
+  cursor: grab;
+}
+
+.macos-drag-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  letter-spacing: 0.06em;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
 /* Светлая тема (переключатель в Settings) */
 .vrox-light {
   --bg: #f4f3f0;

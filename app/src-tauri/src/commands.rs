@@ -271,13 +271,7 @@ pub async fn clear_logs(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn show_main_window(app: AppHandle) {
-    if let Some(popover) = app.get_webview_window("tray_popover") {
-        let _ = popover.hide();
-    }
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    crate::show_main_window_helper(&app);
 }
 
 #[tauri::command]

@@ -23,6 +23,8 @@ import {
 } from "@/hooks";
 import "./App.css";
 
+const isDesktop = typeof window !== "undefined" && !/iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
 function App() {
   const [page, setPage] = useState<Page>("shield");
   const [logsPrevPage, setLogsPrevPage] = useState<Page>("settings");
@@ -64,6 +66,12 @@ function App() {
   return (
     <div className={`window vrox-${theme}`}>
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+
+      {isDesktop && (
+        <div data-tauri-drag-region className="macos-drag-header">
+          <span className="macos-drag-title">vrox.vpn</span>
+        </div>
+      )}
 
       {page === "shield" && (
         <ShieldScreen

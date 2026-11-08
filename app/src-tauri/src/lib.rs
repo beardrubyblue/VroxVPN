@@ -20,6 +20,21 @@ pub mod security_audit;
 
 use tauri::Manager;
 
+pub fn show_main_window_helper(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    }
+    if let Some(popover) = app.get_webview_window("tray_popover") {
+        let _ = popover.hide();
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -30,10 +45,7 @@ pub fn run() {
     // перехватить повторный запуск до инициализации остального.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
+        show_main_window_helper(app);
     }));
     // импорт конфигов файлом и QR — iOS и Android (manual/)
     #[cfg(mobile)]
@@ -131,6 +143,7 @@ pub fn run() {
             }
             if let Some(window) = app.get_webview_window("main") {
                 let window_clone = window.clone();
+                let app_handle = app.handle().clone();
                 window.on_window_event(move |event| {
                     // крестик окна сворачивает в трей вместо выхода —
                     // полный выход только через трей-меню или кнопку в
@@ -138,6 +151,10 @@ pub fn run() {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                         api.prevent_close();
                         let _ = window_clone.hide();
+                        #[cfg(target_os = "macos")]
+                        {
+                            let _ = app_handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                        }
                     }
                 });
             }
@@ -149,8 +166,20 @@ pub fn run() {
                     }
                 });
             }
+            #[cfg(target_os = "macos")]
+            {
+                if let Ok(menu) = tauri::menu::Menu::default(app.handle()) {
+                    let _ = app.set_menu(menu);
+                }
+            }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            #[cfg(desktop)]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                show_main_window_helper(app_handle);
+            }
+        });
 }

@@ -58,9 +58,8 @@ mod desktop_impl {
                                 let _ = popover.set_focus();
                             }
                         }
-                    } else if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.show();
-                        let _ = window.set_focus();
+                    } else {
+                        crate::show_main_window_helper(app);
                     }
                 }
             });
@@ -107,10 +106,7 @@ mod desktop_impl {
     fn handle_menu_event(app: &AppHandle, id: &str) {
         match id {
             SHOW_ID => {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+                crate::show_main_window_helper(app);
             }
             TOGGLE_ID => {
                 let _ = app.emit("tray-toggle-connection", ());
