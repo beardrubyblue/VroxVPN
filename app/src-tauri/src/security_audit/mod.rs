@@ -31,7 +31,13 @@ pub async fn run_full_security_audit(
         || (!dns.matches_exit && dns.dns_ip.is_some())
         || ai_routes.iter().any(|r| r.status == "blocked");
 
-    let has_warning = !ipv4.is_consistent || !timezone.matches;
+    let is_allowed = if let Some(ip) = ipv4.consensus_ip.as_deref() {
+        crate::allowed_rules::is_allowed(ip, ipv4.country_code.as_deref())
+    } else {
+        true
+    };
+
+    let has_warning = !ipv4.is_consistent || !timezone.matches || !is_allowed;
 
     let overall_status = if has_leak {
         "leak".to_string()
@@ -73,7 +79,18 @@ pub async fn update_tray_indicator(
             &ipv4.flag
         };
         let ip_str = ipv4.consensus_ip.as_deref().unwrap_or("...");
-        let dot = if connected { "🟢" } else { "⚪" };
+        let is_allowed = if let Some(ip) = ipv4.consensus_ip.as_deref() {
+            crate::allowed_rules::is_allowed(ip, ipv4.country_code.as_deref())
+        } else {
+            false
+        };
+        let dot = if !connected {
+            "⚪"
+        } else if is_allowed {
+            "🟢"
+        } else {
+            "🟡"
+        };
         let formatted_title = format!("{dot} {flag} {ip_str}");
         if let Some(tray) = app.tray_by_id("main") {
             let _ = tray.set_title(Some(&formatted_title));

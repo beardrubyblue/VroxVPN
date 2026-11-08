@@ -31,7 +31,7 @@ impl ProtectorManager {
                 name: "ChatGPT".into(),
                 category: "ai".into(),
                 process_patterns: vec!["ChatGPT".into()],
-                enabled: true,
+                enabled: false,
                 is_running: false,
                 is_frozen: false,
             },
@@ -39,8 +39,8 @@ impl ProtectorManager {
                 id: "claude".into(),
                 name: "Claude".into(),
                 category: "ai".into(),
-                process_patterns: vec!["Claude".into(), "claude".into()],
-                enabled: true,
+                process_patterns: vec!["Claude".into()],
+                enabled: false,
                 is_running: false,
                 is_frozen: false,
             },
@@ -88,7 +88,7 @@ pub fn get_apps_status() -> Vec<ProtectedAppItem> {
     for app in &mut mgr.apps {
         let mut running = false;
         for pat in &app.process_patterns {
-            if let Ok(output) = Command::new("pgrep").arg("-i").arg(pat).output() {
+            if let Ok(output) = Command::new("pgrep").arg("-x").arg(pat).output() {
                 if output.status.success() && !output.stdout.is_empty() {
                     running = true;
                     break;
@@ -130,7 +130,7 @@ pub fn freeze_protected_apps(app_handle: &AppHandle) {
             continue;
         }
         for pat in &app.process_patterns {
-            let _ = Command::new("pkill").arg("-STOP").arg("-i").arg(pat).output();
+            let _ = Command::new("pkill").arg("-STOP").arg("-x").arg(pat).output();
         }
         mgr.frozen_pids.insert(app.id.clone(), vec![1]);
     }
@@ -144,7 +144,7 @@ pub fn unfreeze_protected_apps(app_handle: &AppHandle) {
 
     for app in &mgr.apps {
         for pat in &app.process_patterns {
-            let _ = Command::new("pkill").arg("-CONT").arg("-i").arg(pat).output();
+            let _ = Command::new("pkill").arg("-CONT").arg("-x").arg(pat).output();
         }
     }
     mgr.frozen_pids.clear();

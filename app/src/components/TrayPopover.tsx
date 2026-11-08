@@ -7,6 +7,7 @@ import type {
   ConnectionStatus,
   ProtectedAppItem,
   CurrentNetworkInfo,
+  AllowedRulesState,
 } from "@/types";
 
 export function TrayPopover() {
@@ -15,6 +16,7 @@ export function TrayPopover() {
   const [loading, setLoading] = useState(false);
   const [protectedApps, setProtectedApps] = useState<ProtectedAppItem[]>([]);
   const [networkInfo, setNetworkInfo] = useState<CurrentNetworkInfo | null>(null);
+  const [rules, setRules] = useState<AllowedRulesState | null>(null);
 
   const fetchStatus = async () => {
     try {
@@ -47,6 +49,12 @@ export function TrayPopover() {
     try {
       const net = await invoke<CurrentNetworkInfo>("get_current_network");
       setNetworkInfo(net);
+    } catch {
+      /* ignore */
+    }
+    try {
+      const r = await invoke<AllowedRulesState>("get_allowed_rules");
+      setRules(r);
     } catch {
       /* ignore */
     }
@@ -110,6 +118,17 @@ export function TrayPopover() {
   const dns = report?.dns;
   const timezone = report?.timezone;
 
+  const activeProfile = rules?.profiles.find((p) => p.name === rules.active_profile) ?? rules?.profiles[0];
+  const isIpAllowed = Boolean(
+    ipv4?.consensus_ip &&
+      activeProfile &&
+      (activeProfile.allowed_ips.includes(ipv4.consensus_ip) ||
+        (ipv4.country_code &&
+          activeProfile.allowed_countries.some(
+            (c) => c.toUpperCase() === ipv4.country_code?.toUpperCase(),
+          ))),
+  );
+
   const isConnected = status.connected;
   const runningProtected = protectedApps.filter((a) => a.enabled && a.is_running);
 
@@ -170,8 +189,16 @@ export function TrayPopover() {
       {/* Главная карточка статуса (Hero Card) */}
       <div
         style={{
-          background: isConnected ? "rgba(46, 160, 67, 0.12)" : "rgba(255, 255, 255, 0.04)",
-          border: isConnected ? "1px solid rgba(46, 160, 67, 0.35)" : "1px solid rgba(255, 255, 255, 0.08)",
+          background: isConnected
+            ? isIpAllowed
+              ? "rgba(46, 160, 67, 0.12)"
+              : "rgba(227, 169, 50, 0.12)"
+            : "rgba(255, 255, 255, 0.04)",
+          border: isConnected
+            ? isIpAllowed
+              ? "1px solid rgba(46, 160, 67, 0.35)"
+              : "1px solid rgba(227, 169, 50, 0.35)"
+            : "1px solid rgba(255, 255, 255, 0.08)",
           borderRadius: 14,
           padding: 14,
           display: "flex",
@@ -180,14 +207,20 @@ export function TrayPopover() {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600 }}>
-          <span style={{ color: isConnected ? "#2ea043" : "#a0a0a0" }}>●</span>
-          <span>{isConnected ? "Защита включена" : "Прямое подключение"}</span>
+          <span style={{ color: isConnected ? (isIpAllowed ? "#2ea043" : "#e3a932") : "#a0a0a0" }}>●</span>
+          <span>
+            {isConnected
+              ? isIpAllowed
+                ? "Защита включена (IP разрешён)"
+                : "Внимание: IP не входит в разрешённые"
+              : "Прямое подключение"}
+          </span>
         </div>
 
         <div style={{ fontSize: 12, color: "var(--fg-muted, #a0a0a0)", display: "flex", alignItems: "center", gap: 6 }}>
           <span>{ipv4?.flag ?? "🌐"}</span>
-          <span>
-            {ipv4?.country_name ?? ipv4?.country_code ?? "Локация"} · {isConnected ? "разрешено" : "без шифрования"}
+          <span style={{ color: isIpAllowed ? "inherit" : "#e3a932" }}>
+            {ipv4?.country_name ?? ipv4?.country_code ?? "Локация"} · {isIpAllowed ? "разрешено" : "не разрешено"}
           </span>
         </div>
 

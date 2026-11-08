@@ -167,34 +167,50 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
   const aiRoutes = report?.ai_routes ?? [];
   const directApps = report?.direct_apps;
 
-  const isWarning = report?.overall_status === "warning";
+  const activeProfile = rules?.profiles.find((p) => p.name === rules.active_profile) ?? rules?.profiles[0];
+
+  const isIpAllowed = Boolean(
+    ipv4?.consensus_ip &&
+      activeProfile &&
+      (activeProfile.allowed_ips.includes(ipv4.consensus_ip) ||
+        (ipv4.country_code &&
+          activeProfile.allowed_countries.some(
+            (c) => c.toUpperCase() === ipv4.country_code?.toUpperCase(),
+          ))),
+  );
+
+  const hasIpMismatch = Boolean(ipv4?.consensus_ip && !isIpAllowed);
+  const isWarning = report?.overall_status === "warning" || hasIpMismatch;
   const isLeak = report?.overall_status === "leak";
 
   const bannerColor = isLeak ? "var(--danger)" : isWarning ? "#e3a932" : "#2ea043";
   const bannerTitle = isLeak
     ? "Обнаружена утечка"
     : isWarning
-      ? "Есть на что посмотреть"
+      ? hasIpMismatch
+        ? "IP не входит в разрешённые"
+        : "Есть на что посмотреть"
       : "Всё чисто и защищено";
 
   const checkedTimeStr = report?.checked_at
     ? new Date(report.checked_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
     : "--:--:--";
 
-  const activeProfile = rules?.profiles.find((p) => p.name === rules.active_profile) ?? rules?.profiles[0];
-
   return (
-    <div
-      style={{
-        flex: 1,
-        overflowY: "auto",
-        padding: "calc(env(safe-area-inset-top, 0px) + 16px) 16px 40px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 16,
-        color: "var(--fg)",
-      }}
-    >
+    <div className="vrox-screen">
+      <div
+        className="scrollable"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: "auto",
+          padding: "calc(env(safe-area-inset-top, 0px) + 16px) 16px 80px",
+          display: "flex",
+          flexDirection: "column",
+          gap: 16,
+          color: "var(--fg)",
+        }}
+      >
       {/* Верхний под-селектор вкладок (Kordon Tabs) */}
       <div
         style={{
@@ -323,8 +339,8 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
             <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ color: ipv4?.is_consistent ? "#2ea043" : "#e3a932" }}>
-                    {ipv4?.is_consistent ? "✓" : "!"}
+                  <span style={{ color: isIpAllowed ? "#2ea043" : "#e3a932" }}>
+                    {isIpAllowed ? "✓" : "!"}
                   </span>
                   <span style={{ fontSize: 13, fontWeight: 600 }}>Внешний IP</span>
                 </div>
@@ -344,10 +360,12 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
               <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
                 {ipv4?.consensus_ip ?? "Определяется..."} {ipv4?.flag} {ipv4?.country_name ?? ipv4?.country_code}
               </div>
-              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 2 }}>
-                {ipv4?.is_consistent
-                  ? "Все сервисы видят один адрес, и он разрешён."
-                  : "Сервисы проверки видят разные адреса (признак раздельной маршрутизации)."}
+              <div style={{ fontSize: 12, color: isIpAllowed ? "var(--fg-muted)" : "#e3a932", marginTop: 2 }}>
+                {isIpAllowed
+                  ? "Все сервисы видят один адрес, и он разрешён правилами."
+                  : ipv4?.is_consistent
+                    ? `Все сервисы видят один адрес (${ipv4.consensus_ip}), но он НЕ входит в список разрешённых стран/IP (${activeProfile?.allowed_countries.join(", ") || "нет разрешённых стран"}).`
+                    : "Сервисы проверки видят разные адреса (признак раздельной маршрутизации)."}
               </div>
               {showIpDetails && ipv4?.service_responses && (
                 <div
@@ -874,6 +892,7 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
           </div>
         </>
       )}
+      </div>
     </div>
   );
 }
