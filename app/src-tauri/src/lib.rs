@@ -152,6 +152,19 @@ pub fn run() {
                         let _ = popover_clone.hide();
                     }
                 });
+
+                #[cfg(target_os = "macos")]
+                {
+                    if let Ok(ns_win_ptr) = popover.ns_window() {
+                        unsafe {
+                            let obj = ns_win_ptr as *mut objc2::runtime::AnyObject;
+                            let () = objc2::msg_send![obj, setOpaque: false];
+                            let clear_color: *mut objc2::runtime::AnyObject =
+                                objc2::msg_send![objc2::class!(NSColor), clearColor];
+                            let () = objc2::msg_send![obj, setBackgroundColor: clear_color];
+                        }
+                    }
+                }
             }
             #[cfg(target_os = "macos")]
             {
