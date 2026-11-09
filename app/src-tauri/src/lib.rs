@@ -31,6 +31,7 @@ pub fn show_main_window_helper(app: &tauri::AppHandle) {
     }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
+        #[cfg(desktop)]
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
@@ -130,6 +131,7 @@ pub fn run() {
             crate::network_watcher::start_network_watcher(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
                 let window_clone = window.clone();
+                #[cfg(target_os = "macos")]
                 let app_handle = app.handle().clone();
                 window.on_window_event(move |event| {
                     // крестик окна сворачивает в трей вместо выхода —
@@ -176,10 +178,10 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app_handle, event| {
+        .run(|_app_handle, _event| {
             #[cfg(desktop)]
-            if let tauri::RunEvent::Reopen { .. } = event {
-                show_main_window_helper(app_handle);
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_main_window_helper(_app_handle);
             }
         });
 }

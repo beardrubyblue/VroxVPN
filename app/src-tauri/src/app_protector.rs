@@ -354,6 +354,7 @@ pub fn has_enabled_apps() -> bool {
     mgr.apps.iter().any(|a| a.enabled)
 }
 
+#[allow(dead_code)]
 pub fn is_frozen() -> bool {
     let mut lock = PROTECTOR_STATE.lock().unwrap();
     let mgr = lock.get_or_insert_with(ProtectorManager::new);

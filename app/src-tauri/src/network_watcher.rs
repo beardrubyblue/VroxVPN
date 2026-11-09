@@ -38,6 +38,7 @@ pub fn start_network_watcher(app: AppHandle) {
         loop {
             ticker.tick().await;
 
+            #[allow(unused_mut)]
             let mut network_changed = false;
 
             #[cfg(target_os = "macos")]
