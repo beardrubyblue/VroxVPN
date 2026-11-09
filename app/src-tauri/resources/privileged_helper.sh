@@ -37,21 +37,38 @@ case "$cmd" in
             *) echo "недопустимый сигнал: $signal" >&2; exit 1 ;;
         esac
         case "$config" in
-            /tmp/vroxory-vpn/*.yaml) ;;
+            /tmp/vroxory-vpn/*.yaml)
+                pkill "-$signal" -f "vroxcore .*--config $config" || true
+                ;;
+            /tmp/vroxory-vpn/*.conf)
+                conf_target="/tmp/vroxory-vpn/${TUN_IFACE}.conf"
+                if command -v awg-quick >/dev/null 2>&1; then
+                    awg-quick down "$conf_target" 2>/dev/null || true
+                fi
+                if command -v wg-quick >/dev/null 2>&1; then
+                    wg-quick down "$conf_target" 2>/dev/null || true
+                fi
+                ip link delete dev "$TUN_IFACE" 2>/dev/null || true
+                rm -f "$conf_target" 2>/dev/null || true
+                ;;
             *) echo "недопустимый путь конфига: $config" >&2; exit 1 ;;
         esac
-        # бинарник нашего форка называется vroxcore (sidecar Tauri-приложения),
-        # а не hysteria2, как в питоновской версии — паттерн под её имя
-        # здесь никогда бы не совпал
-        pkill "-$signal" -f "vroxcore .*--config $config" || true
         ;;
 
     kill-all-hysteria)
         # вызывается при старте приложения — подчищает осиротевший
-        # root-процесс vroxcore, если прошлый запуск приложения убили/
-        # он крашнулся до disconnect (pkexec не наш child, поэтому сам
-        # процесс этого не замечает и продолжает держать TUN)
+        # root-процесс vroxcore и WireGuard интерфейс, если прошлый запуск
+        # приложения был убит/он крашнулся до disconnect
         pkill -TERM -f "vroxcore .*--config /tmp/vroxory-vpn/" || true
+        conf_target="/tmp/vroxory-vpn/${TUN_IFACE}.conf"
+        if command -v awg-quick >/dev/null 2>&1; then
+            awg-quick down "$conf_target" 2>/dev/null || true
+        fi
+        if command -v wg-quick >/dev/null 2>&1; then
+            wg-quick down "$conf_target" 2>/dev/null || true
+        fi
+        ip link delete dev "$TUN_IFACE" 2>/dev/null || true
+        rm -f "$conf_target" 2>/dev/null || true
         ;;
 
     is-running)
@@ -59,10 +76,64 @@ case "$cmd" in
         # фактического завершения процесса перед delete-tun
         config="${1:?missing config path}"
         case "$config" in
-            /tmp/vroxory-vpn/*.yaml) ;;
+            /tmp/vroxory-vpn/*.yaml)
+                pgrep -f "vroxcore .*--config $config" > /dev/null
+                ;;
+            /tmp/vroxory-vpn/*.conf)
+                ip link show "$TUN_IFACE" > /dev/null 2>&1
+                ;;
             *) echo "недопустимый путь конфига: $config" >&2; exit 1 ;;
         esac
-        pgrep -f "vroxcore .*--config $config" > /dev/null
+        ;;
+
+    wg-up)
+        config="${1:?missing config path}"
+        case "$config" in
+            /tmp/vroxory-vpn/*.conf) ;;
+            *) echo "недопустимый путь конфига: $config" >&2; exit 1 ;;
+        esac
+
+        conf_target="/tmp/vroxory-vpn/${TUN_IFACE}.conf"
+        cp "$config" "$conf_target"
+        chmod 600 "$conf_target"
+
+        ip link delete dev "$TUN_IFACE" 2>/dev/null || true
+
+        is_amnezia=false
+        if grep -q -i -E '^(Jc|Jmin|Jmax|S1|S2|S3|S4|H1|H2|H3|H4|I1|I2|I3|I4|I5) *=' "$conf_target"; then
+            is_amnezia=true
+        fi
+
+        if [ "$is_amnezia" = true ] && command -v awg-quick >/dev/null 2>&1; then
+            awg-quick up "$conf_target"
+        elif command -v wg-quick >/dev/null 2>&1; then
+            if [ "$is_amnezia" = true ]; then
+                sed -i -E '/^[JjSsHhIi][0-9a-zA-Z]* *=/d' "$conf_target"
+            fi
+            wg-quick up "$conf_target"
+        elif command -v ip >/dev/null 2>&1 && command -v wg >/dev/null 2>&1; then
+            ip link add dev "$TUN_IFACE" type wireguard
+            addr=$(grep -E '^Address *=' "$conf_target" | head -1 | cut -d= -f2- | tr -d ' ')
+            ip addr add "$addr" dev "$TUN_IFACE"
+            wg setconf "$TUN_IFACE" "$conf_target"
+            ip link set mtu 1280 up dev "$TUN_IFACE"
+            ip route add 0.0.0.0/0 dev "$TUN_IFACE"
+        else
+            echo "wireguard-tools (wg-quick) не установлен в системе" >&2
+            exit 1
+        fi
+        ;;
+
+    wg-down)
+        conf_target="/tmp/vroxory-vpn/${TUN_IFACE}.conf"
+        if command -v awg-quick >/dev/null 2>&1; then
+            awg-quick down "$conf_target" 2>/dev/null || true
+        fi
+        if command -v wg-quick >/dev/null 2>&1; then
+            wg-quick down "$conf_target" 2>/dev/null || true
+        fi
+        ip link delete dev "$TUN_IFACE" 2>/dev/null || true
+        rm -f "$conf_target" 2>/dev/null || true
         ;;
 
     install-deb)
@@ -89,15 +160,19 @@ case "$cmd" in
         # равно полезна для сравнения с .appex-веткой.
         config="${1:?missing config path}"
         case "$config" in
-            /tmp/vroxory-vpn/*.yaml) ;;
+            /tmp/vroxory-vpn/*.yaml)
+                pid="$(pgrep -f "vroxcore .*--config $config" | head -1)"
+                if [[ -z "$pid" ]]; then
+                    echo "0"
+                    exit 0
+                fi
+                awk '/^VmRSS:/ { print $2 * 1024; exit }' "/proc/$pid/status"
+                ;;
+            /tmp/vroxory-vpn/*.conf)
+                echo "0"
+                ;;
             *) echo "недопустимый путь конфига: $config" >&2; exit 1 ;;
         esac
-        pid="$(pgrep -f "vroxcore .*--config $config" | head -1)"
-        if [[ -z "$pid" ]]; then
-            echo "процесс не найден" >&2
-            exit 1
-        fi
-        awk '/^VmRSS:/ { print $2 * 1024; exit }' "/proc/$pid/status"
         ;;
 
     delete-tun)

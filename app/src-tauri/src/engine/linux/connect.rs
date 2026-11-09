@@ -55,11 +55,35 @@ pub async fn spawn_client(
     server: &Server,
     ru_bypass: bool,
 ) -> Result<(ConnectionHandle, String), String> {
-    // WireGuard на Linux — отдельный этап (нужен свой путь запуска через
-    // privileged helper); пока — понятный отказ, а не падение vroxcore на
-    // пустом hysteria2-конфиге.
     if server.wireguard.is_some() {
-        return Err("WireGuard на Linux пока не поддерживается".into());
+        let config_path = config_gen::linux::generate_wireguard_config(app, server, ru_bypass)?;
+        let config_str = config_path.to_string_lossy().to_string();
+
+        run_helper(app, &["wg-up", &config_str])?;
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+        let mut up = false;
+        while std::time::Instant::now() < deadline {
+            if std::path::Path::new("/sys/class/net/tun-vroxory").exists() {
+                up = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        }
+
+        if !up {
+            return Err("Не удалось поднять WireGuard-интерфейс tun-vroxory".into());
+        }
+
+        if config_gen::corp::is_corp_node(server) {
+            let app_for_dns = app.clone();
+            let dns = tauri::async_runtime::spawn_blocking(move || run_helper(&app_for_dns, &["corp-dns"])).await;
+            if let Err(err) = dns.map_err(|e| e.to_string()).and_then(|result| result) {
+                println!("[corp-dns] не удалось настроить DNS: {err}");
+            }
+        }
+
+        return Ok((None, config_str));
     }
     let config_path = config_gen::generate_config(app, server, ru_bypass)?;
     let config_path = config_path.to_string_lossy().to_string();
@@ -135,5 +159,5 @@ pub async fn spawn_client(
         }
     }
 
-    Ok((child, config_path))
+    Ok((Some(child), config_path))
 }

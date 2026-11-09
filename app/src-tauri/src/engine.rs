@@ -58,7 +58,7 @@ pub struct MemoryDebug {
 /// процесса, который мы сами породили, не существует вообще (тоннель
 /// живёт в `.appex`-расширении, управляемом ОС), поэтому там это `()`.
 #[cfg(target_os = "linux")]
-pub type ConnectionHandle = tauri_plugin_shell::process::CommandChild;
+pub type ConnectionHandle = Option<tauri_plugin_shell::process::CommandChild>;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
 pub type ConnectionHandle = ();
 

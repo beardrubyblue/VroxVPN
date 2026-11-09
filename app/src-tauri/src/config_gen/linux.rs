@@ -94,3 +94,97 @@ pub fn generate_config(
     Ok(path)
 }
 
+/// Генерирует .conf конфиг WireGuard / AmneziaWG для Linux и возвращает путь к файлу.
+pub fn generate_wireguard_config(
+    _app: &AppHandle,
+    server: &Server,
+    _ru_bypass: bool,
+) -> Result<PathBuf, String> {
+    let profile = server.wireguard.as_ref().ok_or("Server has no WireGuard profile")?;
+    ensure_private_config_dir()?;
+
+    let (host, port) = profile.endpoint_host_port()?;
+    let (ipv4, ipv6) = vrox_core::config_gen::resolve_server_addresses(&host);
+    let endpoint = match (ipv4.first(), ipv6.first()) {
+        (Some(ip), _) => format!("{ip}:{port}"),
+        (None, Some(ip)) => format!("[{ip}]:{port}"),
+        (None, None) => return Err(format!("Не удалось найти адрес сервера {host}")),
+    };
+
+    let mut conf = String::new();
+    conf.push_str("[Interface]\n");
+    conf.push_str(&format!("PrivateKey = {}\n", profile.private_key));
+    if !profile.addresses.is_empty() {
+        conf.push_str(&format!("Address = {}\n", profile.addresses.join(", ")));
+    }
+    let mtu = profile.mtu.unwrap_or(1280);
+    conf.push_str(&format!("MTU = {}\n", mtu));
+
+    if super::corp::is_corp_node(server) {
+        conf.push_str("DNS = 10.8.0.53\n");
+    } else {
+        conf.push_str("DNS = 1.1.1.1, 1.0.0.1\n");
+    }
+
+    for (k, v) in &profile.obfuscation {
+        let key_capitalized = match k.to_ascii_lowercase().as_str() {
+            "jc" => "Jc",
+            "jmin" => "Jmin",
+            "jmax" => "Jmax",
+            "s1" => "S1",
+            "s2" => "S2",
+            "s3" => "S3",
+            "s4" => "S4",
+            "h1" => "H1",
+            "h2" => "H2",
+            "h3" => "H3",
+            "h4" => "H4",
+            "i1" => "I1",
+            "i2" => "I2",
+            "i3" => "I3",
+            "i4" => "I4",
+            "i5" => "I5",
+            other => other,
+        };
+        conf.push_str(&format!("{} = {}\n", key_capitalized, v));
+    }
+
+    conf.push_str("\n[Peer]\n");
+    conf.push_str(&format!("PublicKey = {}\n", profile.peer.public_key));
+    if !profile.peer.preshared_key.is_empty() {
+        conf.push_str(&format!("PresharedKey = {}\n", profile.peer.preshared_key));
+    }
+    conf.push_str(&format!("Endpoint = {}\n", endpoint));
+
+    let allowed_ips = if !profile.peer.allowed_ips.is_empty() {
+        profile.peer.allowed_ips.join(", ")
+    } else {
+        "0.0.0.0/0, ::/0".to_string()
+    };
+    conf.push_str(&format!("AllowedIPs = {}\n", allowed_ips));
+
+    let keepalive = if profile.peer.persistent_keepalive > 0 {
+        profile.peer.persistent_keepalive
+    } else {
+        25
+    };
+    conf.push_str(&format!("PersistentKeepalive = {}\n", keepalive));
+
+    let filename = format!(
+        "{}_{:x}.conf",
+        safe_filename(&server.name),
+        {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (&server.host, server.port).hash(&mut hasher);
+            hasher.finish() & 0xffff
+        }
+    );
+    let path = PathBuf::from(CONFIG_DIR).join(filename);
+    std::fs::write(&path, conf).map_err(|e| e.to_string())?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+        .map_err(|e| e.to_string())?;
+
+    Ok(path)
+}
+

@@ -74,11 +74,6 @@ fn parse_server(text: &str) -> Result<Server, String> {
     if !is_vpn && !text.contains("[Interface]") {
         return Err("Paste a hysteria2, vless, tuic, masque, or vpn/WireGuard link or config".into());
     }
-    // WireGuard на Linux пока не поддерживается — не даём добавить узел,
-    // к которому потом нельзя подключиться
-    if cfg!(target_os = "linux") {
-        return Err("WireGuard is not supported on Linux yet".into());
-    }
     if is_vpn {
         let is_explicit_awg = text.starts_with("awg://") || text.starts_with("amneziawg://");
         let mut server = server_from_conf(&conf_from_vpn_link(text)?)?;

@@ -10,8 +10,7 @@ export const isIOS =
     // iPadOS 13+ маскируется под Mac в UA — отличаем по наличию тач-ввода
     (/Macintosh/.test(navigator.userAgent) && "ontouchend" in document));
 
-// Linux-сборка (десктоп): WireGuard там пока не поддерживается, импорт
-// .conf скрыт. iOS-сборка на Mac — не Linux.
+// Linux-сборка (десктоп). iOS-сборка на Mac — не Linux.
 export const isLinux = typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
 // Android-сборка: как iOS — мобильная, без выхода из приложения

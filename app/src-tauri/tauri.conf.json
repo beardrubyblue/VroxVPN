@@ -69,7 +69,8 @@
           "nftables",
           "iproute2",
           "procps",
-          "iputils-ping"
+          "iputils-ping",
+          "wireguard-tools"
         ],
         "postInstallScript": "scripts/postinst.sh",
         "postRemoveScript": "scripts/postrm.sh",
