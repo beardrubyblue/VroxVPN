@@ -35,9 +35,18 @@ codesign --force --options runtime --sign "$SIGN_IDENTITY" \
 echo "==> Verifying signatures..."
 codesign --verify --deep --strict --verbose=2 "$BUNDLE_APP"
 
-echo "==> Registering extension with pluginkit..."
-pluginkit -r /Applications/vrox.vpn.ios.app/Wrapper/vrox.vpn.app/PlugIns/VroxTunnelExtension.appex 2>/dev/null || true
-pluginkit -a "$BUNDLE_APP/Contents/PlugIns/VroxTunnelExtension.appex" 2>/dev/null || true
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$BUNDLE_APP" 2>/dev/null || true
+DEST_APP="/Applications/vrox.vpn.app"
+echo "==> Installing into $DEST_APP..."
+killall app 2>/dev/null || true
+rm -rf "$DEST_APP"
+ditto "$BUNDLE_APP" "$DEST_APP"
 
-echo "==> Done! App bundle is ready at: $BUNDLE_APP"
+echo "==> Cleaning up build bundle to prevent Spotlight duplicates..."
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$BUNDLE_APP" 2>/dev/null || true
+rm -rf "$BUNDLE_APP"
+
+echo "==> Registering /Applications/vrox.vpn.app with LaunchServices & pluginkit..."
+pluginkit -a "$DEST_APP/Contents/PlugIns/VroxTunnelExtension.appex" 2>/dev/null || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST_APP" 2>/dev/null || true
+
+echo "==> Done! App is installed and registered at: $DEST_APP"
