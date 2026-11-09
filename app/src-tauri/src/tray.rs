@@ -20,10 +20,68 @@ mod desktop_impl {
     const QUIT_ID: &str = "tray_quit";
     const SERVER_PREFIX: &str = "tray_server:";
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum StatusColor {
+        Green,
+        Yellow,
+        Orange,
+        Gray,
+    }
+
+    pub fn create_dot_icon(color: StatusColor) -> tauri::image::Image<'static> {
+        let width = 24u32;
+        let height = 36u32;
+        let cx = 12.0f32;
+        let cy = 18.0f32;
+        let radius = 7.0f32;
+
+        let (r_base, g_base, b_base) = match color {
+            StatusColor::Green => (52, 199, 89),    // Apple System Green (#34C759)
+            StatusColor::Yellow => (255, 204, 0),   // Apple System Yellow (#FFCC00)
+            StatusColor::Orange => (255, 149, 0),   // Apple System Orange (#FF9500)
+            StatusColor::Gray => (156, 163, 175),   // Apple System Gray (#9CA3AF)
+        };
+
+        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let dx = (x as f32 + 0.5) - cx;
+                let dy = (y as f32 + 0.5) - cy;
+                let dist = (dx * dx + dy * dy).sqrt();
+
+                let alpha = if dist <= radius - 0.75 {
+                    1.0f32
+                } else if dist < radius + 0.75 {
+                    (radius + 0.75 - dist) / 1.5
+                } else {
+                    0.0f32
+                };
+
+                let a = (255.0f32 * alpha).round() as u8;
+                if a > 0 {
+                    rgba.push(r_base);
+                    rgba.push(g_base);
+                    rgba.push(b_base);
+                    rgba.push(a);
+                } else {
+                    rgba.push(0);
+                    rgba.push(0);
+                    rgba.push(0);
+                    rgba.push(0);
+                }
+            }
+        }
+
+        tauri::image::Image::new_owned(rgba, width, height)
+    }
+
     pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
         let menu = build_menu(app, false, None, &[])?;
-        let mut builder = TrayIconBuilder::with_id("main")
-            .title("⚪ ...")
+        let dot = create_dot_icon(StatusColor::Gray);
+        let builder = TrayIconBuilder::with_id("main")
+            .icon(dot)
+            .icon_as_template(false)
+            .title("...")
             .menu(&menu)
             .show_menu_on_left_click(false)
             .tooltip("vrox.vpn")
@@ -69,9 +127,6 @@ mod desktop_impl {
                     }
                 }
             });
-        if let Some(icon) = app.default_window_icon() {
-            builder = builder.icon(icon.clone());
-        }
         builder.build(app)
     }
 
@@ -152,6 +207,9 @@ pub fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     desktop_impl::build_tray(app)?;
     Ok(())
 }
+
+#[cfg(desktop)]
+pub use desktop_impl::{create_dot_icon, StatusColor};
 
 #[cfg(not(desktop))]
 pub fn build_tray(_app: &tauri::AppHandle) -> tauri::Result<()> {

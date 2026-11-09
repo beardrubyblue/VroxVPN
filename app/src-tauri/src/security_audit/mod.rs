@@ -96,17 +96,24 @@ pub async fn update_tray_indicator(
         let ip_str = ipv4.consensus_ip.as_deref().unwrap_or("...");
         let is_frozen = crate::app_protector::is_frozen();
 
-        let dot = if is_frozen {
-            "⏸️"
+        let status_color = if is_frozen {
+            crate::tray::StatusColor::Orange
         } else if !connected {
-            if is_trusted_net { "🟢" } else { "⚪" }
+            if is_trusted_net {
+                crate::tray::StatusColor::Green
+            } else {
+                crate::tray::StatusColor::Gray
+            }
         } else if is_allowed {
-            "🟢"
+            crate::tray::StatusColor::Green
         } else {
-            "🟡"
+            crate::tray::StatusColor::Yellow
         };
-        let formatted_title = format!("{dot} {flag} {ip_str}");
+
+        let formatted_title = format!("{flag} {ip_str}");
         if let Some(tray) = app.tray_by_id("main") {
+            let dot_icon = crate::tray::create_dot_icon(status_color);
+            let _ = tray.set_icon_with_as_template(Some(dot_icon), false);
             let _ = tray.set_title(Some(&formatted_title));
         }
     }
