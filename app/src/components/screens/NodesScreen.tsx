@@ -98,7 +98,7 @@ export function NodesScreen({ subs, manual, connection, pushToast, onPick, onBac
             subscription={subscription}
             servers={servers}
             isOpen={isGroupOpen(subscription.url)}
-            activeName={connection.selectedServer?.name}
+            activeServer={connection.selectedServer}
             onToggle={() => toggleGroup(subscription.url)}
             onRefresh={() => subs.refresh(subscription.url)}
             onMenu={() => actions.openMenu(subscription.url)}
@@ -110,7 +110,7 @@ export function NodesScreen({ subs, manual, connection, pushToast, onPick, onBac
             servers={manualServers}
             pings={manual.pings}
             isOpen={isGroupOpen(MANUAL_GROUP_KEY)}
-            activeName={connection.selectedServer?.name}
+            activeServer={connection.selectedServer}
             onToggle={() => toggleGroup(MANUAL_GROUP_KEY)}
             onPick={onPick}
             onMenu={manualActions.openMenu}

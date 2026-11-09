@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ConnectionStatus, Server } from "@/types";
+import { getServerDisplayName, getServerKey, isSameServer } from "@/utils/server";
 
 interface UseConnectionArgs {
   // все узлы: серверы подписок + WireGuard-конфиги
@@ -38,10 +39,10 @@ export function useConnection({ servers, ruBypass, killSwitch, pushToast }: UseC
           return;
         }
         // выбранный узел мог прийти из кеша подписок, а фоновое
-        // обновление — сменить его пароль/хост: берём свежую версию по имени
-        const server = serversRef.current.find((item) => item.name === selectedServer.name) ?? selectedServer;
+        // обновление — сменить его пароль/хост: берём свежую версию с проверкой протокола
+        const server = serversRef.current.find((item) => isSameServer(item, selectedServer)) ?? selectedServer;
         await invoke("connect", { server, ruBypass, killSwitch });
-        await invoke("set_setting", { key: "last_selected_server", value: selectedServer.name });
+        await invoke("set_setting", { key: "last_selected_server", value: getServerKey(selectedServer) });
       }
     } catch (err) {
       pushToast(String(err), "error");
@@ -78,8 +79,13 @@ export function useConnection({ servers, ruBypass, killSwitch, pushToast }: UseC
         toggleConnection();
       });
       unlistenSelect = await listen<string>("tray-select-server", (event) => {
-        const name = event.payload;
-        const found = serversRef.current.find((server) => server.name === name);
+        const payload = event.payload;
+        const found = serversRef.current.find(
+          (server) =>
+            getServerDisplayName(server, serversRef.current) === payload ||
+            getServerKey(server) === payload ||
+            server.name === payload,
+        );
         if (found) setSelectedServer(found);
       });
     })();
@@ -94,8 +100,12 @@ export function useConnection({ servers, ruBypass, killSwitch, pushToast }: UseC
   useEffect(() => {
     invoke("sync_tray", {
       connected: status.connected,
-      currentServer: status.connected ? status.server_name : selectedServer?.name ?? null,
-      servers: servers.map((server) => server.name),
+      currentServer: status.connected
+        ? status.server_name
+        : selectedServer
+          ? getServerDisplayName(selectedServer, servers)
+          : null,
+      servers: servers.map((server) => getServerDisplayName(server, servers)),
     });
   }, [status, selectedServer, servers]);
 

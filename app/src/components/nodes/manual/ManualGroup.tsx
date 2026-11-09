@@ -1,12 +1,13 @@
 import { Ic } from "@/design/icons";
 import type { PingResult, Server } from "@/types";
+import { isSameServer } from "@/utils/server";
 import { ManualRow } from "./ManualRow";
 
 interface ManualGroupProps {
   servers: Server[];
   pings: Record<string, PingResult>;
   isOpen: boolean;
-  activeName: string | undefined;
+  activeServer: Server | null | undefined;
   onToggle: () => void;
   onPick: (server: Server) => void;
   onMenu: (id: string) => void;
@@ -15,7 +16,7 @@ interface ManualGroupProps {
 // Группа «Added manually» — узлы, добавленные вручную (ссылка hysteria2://
 // или .conf WireGuard). Группа — источник, протокол виден в строке узла.
 // servers — уже отфильтрованы поиском (filter-nodes.ts).
-export function ManualGroup({ servers, pings, isOpen, activeName, onToggle, onPick, onMenu }: ManualGroupProps) {
+export function ManualGroup({ servers, pings, isOpen, activeServer, onToggle, onPick, onMenu }: ManualGroupProps) {
   return (
     <section className="group" aria-label="Added manually">
       <div className="group-head">
@@ -35,7 +36,7 @@ export function ManualGroup({ servers, pings, isOpen, activeName, onToggle, onPi
             key={server.raw_uri}
             server={server}
             ping={pings[server.name]}
-            isActive={server.name === activeName}
+            isActive={isSameServer(server, activeServer)}
             onPick={onPick}
             onMenu={onMenu}
           />

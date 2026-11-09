@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Server, Settings } from "@/types";
+import { getServerKey } from "@/utils/server";
 import type { useSettings } from "./useSettings";
 import type { useSubscriptions } from "./subscriptions";
 import type { useManualServers } from "./manual";
@@ -27,7 +28,12 @@ export function useAppBootstrap({ settings, subs, manual, setSelectedServer }: U
         manual.load(),
       ]);
       const servers = [...subscriptionServers, ...manualServers];
-      const lastSelected = servers.find((server) => server.name === saved.last_selected_server);
+      const lastSelected = servers.find(
+        (server) =>
+          getServerKey(server) === saved.last_selected_server ||
+          server.raw_uri === saved.last_selected_server ||
+          server.name === saved.last_selected_server,
+      );
       if (lastSelected) setSelectedServer(lastSelected);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps

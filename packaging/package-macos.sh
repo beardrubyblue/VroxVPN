@@ -47,6 +47,8 @@ rm -rf "$BUNDLE_APP"
 rm -rf "$APP_DIR/dist"
 
 echo "==> Registering /Applications/vrox.vpn.app with LaunchServices & pluginkit..."
+pluginkit -r /Applications/.vrox.vpn.ios.app/Wrapper/vrox.vpn.app/PlugIns/VroxTunnelExtension.appex 2>/dev/null || true
+pluginkit -r /Applications/vrox.vpn.ios.app/Wrapper/vrox.vpn.app/PlugIns/VroxTunnelExtension.appex 2>/dev/null || true
 pluginkit -a "$DEST_APP/Contents/PlugIns/VroxTunnelExtension.appex" 2>/dev/null || true
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST_APP" 2>/dev/null || true
 

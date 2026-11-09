@@ -1,12 +1,13 @@
 import { NodeRow } from "@/components/nodes/NodeRow";
 import type { Server, Subscription } from "@/types";
+import { isSameServer } from "@/utils/server";
 import { SubscriptionHeader } from "./SubscriptionHeader";
 
 interface SubscriptionGroupProps {
   subscription: Subscription;
   servers: Server[];
   isOpen: boolean;
-  activeName: string | undefined;
+  activeServer: Server | null | undefined;
   onToggle: () => void;
   onRefresh: () => void;
   onMenu: () => void;
@@ -21,7 +22,7 @@ export function SubscriptionGroup({
   subscription,
   servers,
   isOpen,
-  activeName,
+  activeServer,
   onToggle,
   onRefresh,
   onMenu,
@@ -42,7 +43,7 @@ export function SubscriptionGroup({
             key={`${server.raw_uri}-${index}`}
             server={server}
             ping={subscription.pings[server.name]}
-            isActive={server.name === activeName}
+            isActive={isSameServer(server, activeServer)}
             onPick={onPick}
           />
         ))}

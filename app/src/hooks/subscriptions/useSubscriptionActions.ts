@@ -2,6 +2,7 @@ import { useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useSheet } from "@/hooks/useSheet";
 import type { useConnection } from "@/hooks/useConnection";
+import { isSameServer } from "@/utils/server";
 import type { useSubscriptions } from "./useSubscriptions";
 
 type TPushToast = (text: string, kind?: "error" | "info") => void;
@@ -65,8 +66,9 @@ export function useSubscriptionActions({ subs, connection, pushToast }: UseSubsc
   async function confirmDelete() {
     if (!target) return;
     if (isTargetConnected) await connection.toggleConnection();
-    const selectedName = connection.selectedServer?.name;
-    if (target.servers.some((server) => server.name === selectedName)) connection.setSelectedServer(null);
+    if (target.servers.some((server) => isSameServer(server, connection.selectedServer))) {
+      connection.setSelectedServer(null);
+    }
     await subs.remove(target.url);
     sheet.hide();
   }

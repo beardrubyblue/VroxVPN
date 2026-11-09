@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSheet } from "@/hooks/useSheet";
 import type { useConnection } from "@/hooks/useConnection";
+import { isSameServer } from "@/utils/server";
 import type { useManualServers } from "./useManualServers";
 
 export type TManualSheetMode = "menu" | "rename" | "delete";
@@ -42,7 +43,7 @@ export function useManualActions({ manual, connection }: UseManualActionsArgs) {
   async function confirmDelete() {
     if (!target || !targetId) return;
     if (isTargetConnected) await connection.toggleConnection();
-    if (connection.selectedServer?.name === target.name) connection.setSelectedServer(null);
+    if (isSameServer(connection.selectedServer, target)) connection.setSelectedServer(null);
     await manual.remove(targetId);
     sheet.hide();
   }
