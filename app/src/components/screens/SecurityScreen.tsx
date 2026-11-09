@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   SecurityAuditReport,
+  IpSourceDetail,
   ProtectedAppItem,
   AllowedRulesState,
   CurrentNetworkInfo,
@@ -17,9 +18,82 @@ interface SecurityScreenProps {
 
 type SecuritySubTab = "audit" | "apps" | "allowed" | "networks";
 
+const COUNTRY_NAMES_RU: Record<string, string> = {
+  RU: "Россия",
+  US: "США",
+  NL: "Нидерланды",
+  DE: "Германия",
+  GB: "Великобритания",
+  FR: "Франция",
+  FI: "Финляндия",
+  SE: "Швеция",
+  PL: "Польша",
+  UA: "Украина",
+  KZ: "Казахстан",
+  BY: "Беларусь",
+  TR: "Турция",
+  CH: "Швейцария",
+  AT: "Австрия",
+  ES: "Испания",
+  IT: "Италия",
+  JP: "Япония",
+  SG: "Сингапур",
+  CA: "Канада",
+  AU: "Австралия",
+  IE: "Ирландия",
+  NO: "Норвегия",
+  DK: "Дания",
+  CZ: "Чехия",
+};
+
+function formatCountry(code?: string | null, name?: string | null): string {
+  if (!code && !name) return "страна не определена";
+  if (!code) return name || "страна не определена";
+  const upper = code.toUpperCase();
+  const ruName = COUNTRY_NAMES_RU[upper] || name;
+  return ruName ? `${upper} (${ruName})` : upper;
+}
+
+function countryCodeToFlag(code?: string | null): string {
+  if (!code || code.length !== 2) return "🌐";
+  const upper = code.toUpperCase();
+  const c1 = upper.charCodeAt(0) - 65 + 0x1F1E6;
+  const c2 = upper.charCodeAt(1) - 65 + 0x1F1E6;
+  return String.fromCodePoint(c1, c2);
+}
+
+const KNOWN_SERVICES = [
+  "icanhazip.com",
+  "checkip.amazonaws.com",
+  "v4.ident.me",
+  "ipinfo.io",
+  "api.ipify.org",
+  "cloudflare.com",
+];
+
 export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenProps) {
   const [activeTab, setActiveTab] = useState<SecuritySubTab>("audit");
-  const [showIpDetails, setShowIpDetails] = useState(false);
+  const [showIpDetails, setShowIpDetails] = useState(true);
+  const [disabledServices, setDisabledServices] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem("vrox_disabled_ip_services");
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const toggleService = (name: string, enabled: boolean) => {
+    setDisabledServices((prev) => {
+      const next = { ...prev, [name]: !enabled };
+      try {
+        localStorage.setItem("vrox_disabled_ip_services", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
 
   // Состояние приложений (Process Freeze)
   const [apps, setApps] = useState<ProtectedAppItem[]>([]);
@@ -180,6 +254,37 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
   const timezone = report?.timezone;
   const aiRoutes = report?.ai_routes ?? [];
   const directApps = report?.direct_apps;
+
+  const sourcesList: IpSourceDetail[] =
+    ipv4?.sources && ipv4.sources.length > 0
+      ? ipv4.sources
+      : Object.entries(ipv4?.service_responses ?? {}).map(([name, ip]) => ({
+          name,
+          ip,
+          country_code: null,
+          country_name: null,
+          flag: null,
+          matches_consensus: ip === ipv4?.consensus_ip,
+          status: ip === ipv4?.consensus_ip ? "ok" : "mismatch",
+        }));
+
+  const displaySources: IpSourceDetail[] =
+    sourcesList.length > 0
+      ? sourcesList
+      : KNOWN_SERVICES.map((name) => ({
+          name,
+          ip: null,
+          country_code: null,
+          country_name: null,
+          flag: null,
+          matches_consensus: false,
+          status: "loading",
+        }));
+
+  const activeSources = displaySources.filter((s) => !disabledServices[s.name]);
+  const matchingSourcesCount = activeSources.filter(
+    (s) => s.ip && (s.matches_consensus ?? (s.ip === ipv4?.consensus_ip)),
+  ).length;
 
   const activeProfile = rules?.profiles.find((p) => p.name === rules.active_profile) ?? rules?.profiles[0];
 
@@ -372,7 +477,7 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
                     cursor: "pointer",
                   }}
                 >
-                  {showIpDetails ? "скрыть ответы" : "ответы 5 зеркал"}
+                  {showIpDetails ? "скрыть детали" : `ответы ${displaySources.length} зеркал`}
                 </button>
               </div>
               <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
@@ -400,54 +505,78 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
                   <div style={{ fontSize: 11, fontWeight: 600, color: "var(--fg-dim)", marginBottom: 2 }}>
                     Ответы независимых зеркал проверки IP:
                   </div>
-                  {(ipv4?.sources && ipv4.sources.length > 0
-                    ? ipv4.sources
-                    : Object.entries(ipv4?.service_responses ?? {}).map(([name, ip]) => ({
-                        name,
-                        ip,
-                        country_code: null,
-                        country_name: null,
-                        flag: null,
-                        matches_consensus: ip === ipv4?.consensus_ip,
-                        status: "ok",
-                      }))
-                  ).map((src) => (
-                    <div
-                      key={src.name}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        fontSize: 12,
-                        padding: "6px 8px",
-                        borderRadius: 6,
-                        background: "rgba(255, 255, 255, 0.03)",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <span style={{ color: src.matches_consensus ? "#2ea043" : "var(--danger)", fontSize: 11 }}>
-                          {src.matches_consensus ? "✓" : "!"}
-                        </span>
-                        <span style={{ fontWeight: 600, color: "var(--fg)" }}>{src.name}</span>
-                        {src.flag && <span>{src.flag}</span>}
-                        {src.country_code && (
-                          <span style={{ fontSize: 11, color: "var(--fg-dim)" }}>
-                            {src.country_code} {src.country_name ? `(${src.country_name})` : ""}
-                          </span>
-                        )}
-                      </div>
-                      <span
-                        className="mono"
+                  {displaySources.map((src) => {
+                    const isExcluded = Boolean(disabledServices[src.name]);
+                    const isMatch = src.matches_consensus ?? (src.ip === ipv4?.consensus_ip);
+                    const flag = src.flag || countryCodeToFlag(src.country_code);
+                    const countryText = src.country_code ? formatCountry(src.country_code, src.country_name) : null;
+                    const isError = !src.ip;
+
+                    return (
+                      <div
+                        key={src.name}
                         style={{
-                          color: src.matches_consensus ? "var(--fg)" : "#e3a932",
-                          fontSize: 11,
-                          fontWeight: 500,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          fontSize: 12,
+                          padding: "6px 8px",
+                          borderRadius: 6,
+                          background: "rgba(255, 255, 255, 0.03)",
+                          opacity: isExcluded ? 0.5 : 1,
                         }}
                       >
-                        {src.ip ?? "ошибка ответа"}
-                      </span>
-                    </div>
-                  ))}
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ color: isExcluded ? "var(--fg-dim)" : isMatch ? "#2ea043" : "#e3a932", fontSize: 11 }}>
+                            {isExcluded ? "—" : isMatch ? "✓" : "!"}
+                          </span>
+                          <span style={{ fontWeight: 600, color: "var(--fg)" }}>{src.name}</span>
+                          {flag && <span>{flag}</span>}
+                          {countryText && (
+                            <span style={{ fontSize: 11, color: "var(--fg-dim)" }}>
+                              {countryText}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span
+                            className="mono selectable"
+                            style={{
+                              color: isExcluded ? "var(--fg-dim)" : isMatch ? "var(--fg)" : "#e3a932",
+                              fontSize: 11,
+                              fontWeight: 500,
+                            }}
+                          >
+                            {src.ip ?? (src.status === "loading" ? "определяется..." : "нет ответа")}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 9,
+                              padding: "1px 5px",
+                              borderRadius: 4,
+                              background: isExcluded
+                                ? "rgba(255, 255, 255, 0.06)"
+                                : isError
+                                  ? "rgba(255, 255, 255, 0.06)"
+                                  : isMatch
+                                    ? "rgba(46, 160, 67, 0.15)"
+                                    : "rgba(227, 169, 50, 0.15)",
+                              color: isExcluded
+                                ? "var(--fg-dim)"
+                                : isError
+                                  ? "var(--fg-dim)"
+                                  : isMatch
+                                    ? "#2ea043"
+                                    : "#e3a932",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {isExcluded ? "исключён" : isError ? "нет ответа" : isMatch ? "совпадает" : "расхождение"}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -502,7 +631,7 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
             </div>
 
             {/* Часовой пояс */}
-            <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
+            <div style={{ padding: 14 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span style={{ color: timezone?.matches ? "#2ea043" : "#e3a932" }}>
                   {timezone?.matches ? "✓" : "*"}
@@ -517,86 +646,236 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
                 )}
               </div>
             </div>
+          </div>
 
-            {/* Маршрут до ИИ-сервисов */}
-            <div style={{ padding: 14 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ color: aiRoutes.every((r) => r.status === "ok") ? "#2ea043" : "#e3a932" }}>
-                    {aiRoutes.every((r) => r.status === "ok") ? "✓" : "!"}
-                  </span>
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>Маршрут до ИИ-сервисов</span>
-                </div>
-                <span style={{ fontSize: 11, color: "var(--fg-dim)" }}>
-                  {aiRoutes.filter((r) => r.status === "ok").length}/{aiRoutes.length} доступно
+          {/* Ответы сервисов (Источники IP) - в точности как в Kordon */}
+          <div
+            style={{
+              marginTop: 12,
+              background: "var(--bg-elev-1)",
+              border: "1px solid var(--line)",
+              borderRadius: 16,
+              padding: 14,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ color: matchingSourcesCount === activeSources.length && activeSources.length > 0 ? "#2ea043" : "#e3a932" }}>
+                  {matchingSourcesCount === activeSources.length && activeSources.length > 0 ? "✓" : "!"}
                 </span>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Ответы сервисов</span>
               </div>
-              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 4 }}>
-                Какой адрес и страну видят прямые серверы ИИ при подключении:
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
-                {aiRoutes.map((r) => {
-                  const isOk = r.status === "ok";
-                  const isBlocked = r.status === "blocked";
-                  return (
-                    <div
-                      key={r.service}
-                      style={{
-                        padding: "8px 10px",
-                        borderRadius: 8,
-                        background: "var(--bg-elev-2)",
-                        border: isBlocked
-                          ? "1px solid rgba(217, 74, 56, 0.3)"
-                          : "1px solid rgba(255, 255, 255, 0.05)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        fontSize: 12,
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span style={{ color: isOk ? "#2ea043" : isBlocked ? "var(--danger)" : "var(--fg-dim)" }}>
-                          {isOk ? "✓" : isBlocked ? "!" : "?"}
-                        </span>
-                        <span style={{ fontWeight: 600, color: "var(--fg)" }}>{r.service}</span>
-                        {r.flag && <span>{r.flag}</span>}
-                        {r.loc && (
-                          <span
-                            style={{
-                              fontSize: 10,
-                              padding: "1px 5px",
-                              borderRadius: 4,
-                              background: isBlocked ? "rgba(217,74,56,0.2)" : "rgba(46,160,67,0.2)",
-                              color: isBlocked ? "var(--danger)" : "#2ea043",
-                              fontWeight: 600,
-                            }}
-                          >
-                            {r.loc}
-                          </span>
-                        )}
-                      </div>
+              <span style={{ fontSize: 11, color: "var(--fg-dim)" }}>
+                {matchingSourcesCount}/{activeSources.length} совпадают
+              </span>
+            </div>
 
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span className="mono" style={{ fontSize: 11, color: "var(--fg-muted)" }}>
-                          {r.ip ?? "не отвечает"}
-                        </span>
+            <div style={{ fontSize: 12, color: "var(--fg-muted)" }}>
+              Это сервисы, у которых vrox.vpn спрашивает ваш внешний IP:
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {displaySources.map((src) => {
+                const isExcluded = Boolean(disabledServices[src.name]);
+                const isMatch = src.matches_consensus ?? (src.ip === ipv4?.consensus_ip);
+                const flag = src.flag || countryCodeToFlag(src.country_code);
+                const countryText = src.country_code ? formatCountry(src.country_code, src.country_name) : null;
+                const isError = !src.ip;
+
+                return (
+                  <div
+                    key={src.name}
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: 8,
+                      background: "var(--bg-elev-2)",
+                      border: isExcluded
+                        ? "1px solid rgba(255, 255, 255, 0.03)"
+                        : !isMatch && !isError
+                          ? "1px solid rgba(227, 169, 50, 0.3)"
+                          : "1px solid rgba(255, 255, 255, 0.05)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      fontSize: 12,
+                      opacity: isExcluded ? 0.5 : 1,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <label
+                        title="Участвует в проверке IP"
+                        style={{ display: "flex", alignItems: "center", cursor: "pointer", margin: 0 }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={!isExcluded}
+                          onChange={(e) => toggleService(src.name, e.target.checked)}
+                          style={{
+                            width: 14,
+                            height: 14,
+                            accentColor: "var(--accent)",
+                            cursor: "pointer",
+                          }}
+                        />
+                      </label>
+                      <span style={{ fontWeight: 600, color: "var(--fg)" }}>{src.name}</span>
+                      {flag && <span>{flag}</span>}
+                      {countryText && (
                         <span
                           style={{
                             fontSize: 10,
-                            padding: "2px 6px",
+                            padding: "1px 5px",
                             borderRadius: 4,
-                            background: isOk ? "rgba(46,160,67,0.15)" : "rgba(217,74,56,0.15)",
-                            color: isOk ? "#2ea043" : "var(--danger)",
+                            background: !isMatch && !isError
+                              ? "rgba(227, 169, 50, 0.15)"
+                              : "rgba(46, 160, 67, 0.15)",
+                            color: !isMatch && !isError ? "#e3a932" : "#2ea043",
                             fontWeight: 600,
                           }}
                         >
-                          {isOk ? "разрешён" : isBlocked ? "заблокирован" : "ошибка"}
+                          {countryText}
                         </span>
-                      </div>
+                      )}
                     </div>
-                  );
-                })}
+
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span className="mono selectable" style={{ fontSize: 11, color: "var(--fg-muted)" }}>
+                        {src.ip ?? (src.status === "loading" ? "определяется..." : "нет ответа")}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 10,
+                          padding: "2px 6px",
+                          borderRadius: 4,
+                          background: isExcluded
+                            ? "rgba(255, 255, 255, 0.06)"
+                            : isError
+                              ? "rgba(255, 255, 255, 0.06)"
+                              : isMatch
+                                ? "rgba(46, 160, 67, 0.15)"
+                                : "rgba(227, 169, 50, 0.15)",
+                          color: isExcluded
+                            ? "var(--fg-dim)"
+                            : isError
+                              ? "var(--fg-dim)"
+                              : isMatch
+                                ? "#2ea043"
+                                : "#e3a932",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {isExcluded
+                          ? "исключён"
+                          : isError
+                            ? src.status === "loading" ? "..." : "нет ответа"
+                            : isMatch
+                              ? "совпадает"
+                              : "расхождение"}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ fontSize: 11, color: "var(--fg-dim)", lineHeight: 1.4, marginTop: 4 }}>
+              Это сервисы, у которых приложение спрашивает ваш внешний IP. Если весь трафик идёт через VPN, адреса совпадают. Если VPN пускает часть сайтов напрямую (например, российские), снимите галочку с сервисов, которые открываются напрямую, чтобы они не вызывали ложных предупреждений.
+            </div>
+          </div>
+
+          {/* Маршрут до ИИ-сервисов - точно как в Kordon */}
+          <div
+            style={{
+              marginTop: 12,
+              background: "var(--bg-elev-1)",
+              border: "1px solid var(--line)",
+              borderRadius: 16,
+              padding: 14,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ color: aiRoutes.every((r) => r.status === "ok") ? "#2ea043" : "#e3a932" }}>
+                  {aiRoutes.every((r) => r.status === "ok") ? "✓" : "!"}
+                </span>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Маршрут до ИИ-сервисов</span>
               </div>
+              <span style={{ fontSize: 11, color: "var(--fg-dim)" }}>
+                {aiRoutes.filter((r) => r.status === "ok").length}/{aiRoutes.length} доступно
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: "var(--fg-muted)" }}>
+              Какой адрес и страну видят прямые серверы ИИ при подключении:
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {aiRoutes.map((r) => {
+                const isOk = r.status === "ok";
+                const isBlocked = r.status === "blocked";
+                return (
+                  <div
+                    key={r.service}
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: 8,
+                      background: "var(--bg-elev-2)",
+                      border: isBlocked
+                        ? "1px solid rgba(217, 74, 56, 0.3)"
+                        : "1px solid rgba(255, 255, 255, 0.05)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      fontSize: 12,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ color: isOk ? "#2ea043" : isBlocked ? "var(--danger)" : "var(--fg-dim)" }}>
+                        {isOk ? "✓" : isBlocked ? "!" : "?"}
+                      </span>
+                      <span style={{ fontWeight: 600, color: "var(--fg)" }}>{r.service}</span>
+                      {r.flag && <span>{r.flag}</span>}
+                      {r.loc && (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            padding: "1px 5px",
+                            borderRadius: 4,
+                            background: isBlocked ? "rgba(217,74,56,0.2)" : "rgba(46,160,67,0.2)",
+                            color: isBlocked ? "var(--danger)" : "#2ea043",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {r.loc}
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span className="mono" style={{ fontSize: 11, color: "var(--fg-muted)" }}>
+                        {r.ip ?? "не отвечает"}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 10,
+                          padding: "2px 6px",
+                          borderRadius: 4,
+                          background: isOk ? "rgba(46,160,67,0.15)" : "rgba(217,74,56,0.15)",
+                          color: isOk ? "#2ea043" : "var(--danger)",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {isOk ? "разрешён" : isBlocked ? "заблокирован" : "ошибка"}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </>

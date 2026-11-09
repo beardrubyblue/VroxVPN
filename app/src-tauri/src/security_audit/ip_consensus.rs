@@ -31,11 +31,12 @@ pub fn country_code_to_flag(code: &str) -> String {
 
 pub async fn check_ipv4_consensus(client: &reqwest::Client) -> IpConsensusResult {
     let services = [
-        ("ipify", "https://api.ipify.org"),
-        ("icanhazip", "https://ipv4.icanhazip.com"),
-        ("ident.me", "https://v4.ident.me"),
-        ("aws", "https://checkip.amazonaws.com"),
-        ("ipinfo", "https://ipinfo.io/ip"),
+        ("icanhazip.com", "https://ipv4.icanhazip.com"),
+        ("checkip.amazonaws.com", "https://checkip.amazonaws.com"),
+        ("v4.ident.me", "https://v4.ident.me"),
+        ("ipinfo.io", "https://ipinfo.io/ip"),
+        ("api.ipify.org", "https://api.ipify.org"),
+        ("cloudflare.com", "https://1.1.1.1/cdn-cgi/trace"),
     ];
 
     let mut futures = Vec::new();
@@ -44,14 +45,21 @@ pub async fn check_ipv4_consensus(client: &reqwest::Client) -> IpConsensusResult
         futures.push(async move {
             let res = client_clone
                 .get(url)
-                .timeout(Duration::from_millis(2500))
+                .timeout(Duration::from_millis(3000))
                 .header("User-Agent", "vrox.vpn/4.1")
                 .send()
                 .await;
             match res {
                 Ok(resp) => match resp.text().await {
                     Ok(text) => {
-                        let ip = text.trim().to_string();
+                        let ip = if url.contains("trace") {
+                            text.lines()
+                                .find(|l| l.starts_with("ip="))
+                                .map(|l| l.trim_start_matches("ip=").trim().to_string())
+                                .unwrap_or_default()
+                        } else {
+                            text.trim().to_string()
+                        };
                         if !ip.is_empty() && ip.contains('.') {
                             (name.to_string(), Some(ip))
                         } else {
