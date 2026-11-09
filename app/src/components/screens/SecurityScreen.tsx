@@ -652,7 +652,7 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{app.name}</div>
                   <div className="mono" style={{ fontSize: 10, color: "var(--fg-dim)", marginTop: 2 }}>
-                    {app.is_frozen
+                    {app.enabled && app.is_frozen
                       ? "❄️ заморожено (SIGSTOP)"
                       : app.is_running
                         ? "🟢 запущено"
