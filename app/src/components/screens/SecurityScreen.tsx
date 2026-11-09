@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type {
   SecurityAuditReport,
   ProtectedAppItem,
@@ -68,6 +69,19 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
     loadApps();
     loadRules();
     loadNetworks();
+
+    const unlistenIp = listen("security-ip-updated", () => {
+      onRefresh();
+      loadApps();
+    });
+    const unlistenFrozen = listen("apps-protection-frozen", () => {
+      loadApps();
+    });
+
+    return () => {
+      unlistenIp.then((fn) => fn());
+      unlistenFrozen.then((fn) => fn());
+    };
   }, []);
 
   const handleToggleApp = async (appId: string, currentVal: boolean) => {
@@ -371,24 +385,67 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
                     ? `Все сервисы видят один адрес (${ipv4.consensus_ip}), но он НЕ входит в список разрешённых стран/IP (${activeProfile?.allowed_countries.join(", ") || "нет разрешённых стран"}).`
                     : "Сервисы проверки видят разные адреса (признак раздельной маршрутизации)."}
               </div>
-              {showIpDetails && ipv4?.service_responses && (
+              {showIpDetails && (
                 <div
                   style={{
-                    marginTop: 8,
-                    padding: 8,
-                    borderRadius: 8,
+                    marginTop: 10,
+                    padding: 10,
+                    borderRadius: 10,
                     background: "var(--bg-elev-2)",
-                    fontSize: 11,
-                    fontFamily: "var(--font-mono)",
                     display: "flex",
                     flexDirection: "column",
-                    gap: 3,
+                    gap: 6,
                   }}
                 >
-                  {Object.entries(ipv4.service_responses).map(([k, v]) => (
-                    <div key={k} style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: "var(--fg-dim)" }}>{k}:</span>
-                      <span>{v}</span>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: "var(--fg-dim)", marginBottom: 2 }}>
+                    Ответы независимых зеркал проверки IP:
+                  </div>
+                  {(ipv4?.sources && ipv4.sources.length > 0
+                    ? ipv4.sources
+                    : Object.entries(ipv4?.service_responses ?? {}).map(([name, ip]) => ({
+                        name,
+                        ip,
+                        country_code: null,
+                        country_name: null,
+                        flag: null,
+                        matches_consensus: ip === ipv4?.consensus_ip,
+                        status: "ok",
+                      }))
+                  ).map((src) => (
+                    <div
+                      key={src.name}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        fontSize: 12,
+                        padding: "6px 8px",
+                        borderRadius: 6,
+                        background: "rgba(255, 255, 255, 0.03)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ color: src.matches_consensus ? "#2ea043" : "var(--danger)", fontSize: 11 }}>
+                          {src.matches_consensus ? "✓" : "!"}
+                        </span>
+                        <span style={{ fontWeight: 600, color: "var(--fg)" }}>{src.name}</span>
+                        {src.flag && <span>{src.flag}</span>}
+                        {src.country_code && (
+                          <span style={{ fontSize: 11, color: "var(--fg-dim)" }}>
+                            {src.country_code} {src.country_name ? `(${src.country_name})` : ""}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className="mono"
+                        style={{
+                          color: src.matches_consensus ? "var(--fg)" : "#e3a932",
+                          fontSize: 11,
+                          fontWeight: 500,
+                        }}
+                      >
+                        {src.ip ?? "ошибка ответа"}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -463,40 +520,82 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
 
             {/* Маршрут до ИИ-сервисов */}
             <div style={{ padding: 14 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ color: aiRoutes.every((r) => r.status === "ok") ? "#2ea043" : "#e3a932" }}>
-                  {aiRoutes.every((r) => r.status === "ok") ? "✓" : "!"}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ color: aiRoutes.every((r) => r.status === "ok") ? "#2ea043" : "#e3a932" }}>
+                    {aiRoutes.every((r) => r.status === "ok") ? "✓" : "!"}
+                  </span>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>Маршрут до ИИ-сервисов</span>
+                </div>
+                <span style={{ fontSize: 11, color: "var(--fg-dim)" }}>
+                  {aiRoutes.filter((r) => r.status === "ok").length}/{aiRoutes.length} доступно
                 </span>
-                <span style={{ fontSize: 13, fontWeight: 600 }}>Маршрут до ИИ-сервисов</span>
               </div>
               <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 4 }}>
-                Проверка прямого ответа эндпоинтов Claude, ChatGPT, OpenAI и Perplexity:
+                Какой адрес и страну видят прямые серверы ИИ при подключении:
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-                {aiRoutes.map((r) => (
-                  <div
-                    key={r.service}
-                    style={{
-                      padding: "4px 8px",
-                      borderRadius: 6,
-                      background: "var(--bg-elev-2)",
-                      fontSize: 11,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                    }}
-                  >
-                    <span className="mono" style={{ fontWeight: 600 }}>{r.service}</span>
-                    <span
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
+                {aiRoutes.map((r) => {
+                  const isOk = r.status === "ok";
+                  const isBlocked = r.status === "blocked";
+                  return (
+                    <div
+                      key={r.service}
                       style={{
-                        color: r.status === "ok" ? "#2ea043" : r.status === "blocked" ? "var(--danger)" : "var(--fg-dim)",
-                        fontWeight: 600,
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        background: "var(--bg-elev-2)",
+                        border: isBlocked
+                          ? "1px solid rgba(217, 74, 56, 0.3)"
+                          : "1px solid rgba(255, 255, 255, 0.05)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        fontSize: 12,
                       }}
                     >
-                      {r.loc ? `${r.loc}` : r.status}
-                    </span>
-                  </div>
-                ))}
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ color: isOk ? "#2ea043" : isBlocked ? "var(--danger)" : "var(--fg-dim)" }}>
+                          {isOk ? "✓" : isBlocked ? "!" : "?"}
+                        </span>
+                        <span style={{ fontWeight: 600, color: "var(--fg)" }}>{r.service}</span>
+                        {r.flag && <span>{r.flag}</span>}
+                        {r.loc && (
+                          <span
+                            style={{
+                              fontSize: 10,
+                              padding: "1px 5px",
+                              borderRadius: 4,
+                              background: isBlocked ? "rgba(217,74,56,0.2)" : "rgba(46,160,67,0.2)",
+                              color: isBlocked ? "var(--danger)" : "#2ea043",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {r.loc}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span className="mono" style={{ fontSize: 11, color: "var(--fg-muted)" }}>
+                          {r.ip ?? "не отвечает"}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 10,
+                            padding: "2px 6px",
+                            borderRadius: 4,
+                            background: isOk ? "rgba(46,160,67,0.15)" : "rgba(217,74,56,0.15)",
+                            color: isOk ? "#2ea043" : "var(--danger)",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {isOk ? "разрешён" : isBlocked ? "заблокирован" : "ошибка"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

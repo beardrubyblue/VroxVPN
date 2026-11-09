@@ -8,6 +8,7 @@ mod engine;
 mod manual;
 mod log_buffer;
 mod network_detector;
+pub mod network_watcher;
 #[cfg(target_os = "ios")]
 mod mac_window;
 mod resources;
@@ -126,21 +127,7 @@ pub fn run() {
             engine::disable_killswitch(app.handle());
             tray::build_tray(app.handle())?;
             #[cfg(desktop)]
-            {
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = security_audit::update_tray_indicator(&handle, false).await;
-                    loop {
-                        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-                        let connected = {
-                            let state = handle.state::<engine::EngineState>();
-                            let guard = state.0.lock().unwrap();
-                            matches!(&*guard, engine::Slot::Connected(_))
-                        };
-                        let _ = security_audit::update_tray_indicator(&handle, connected).await;
-                    }
-                });
-            }
+            crate::network_watcher::start_network_watcher(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
                 let window_clone = window.clone();
                 let app_handle = app.handle().clone();

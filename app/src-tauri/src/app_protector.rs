@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
@@ -19,13 +21,40 @@ static PROTECTOR_STATE: Mutex<Option<ProtectorManager>> = Mutex::new(None);
 
 pub struct ProtectorManager {
     pub global_enabled: bool,
+    #[allow(dead_code)]
+    pub keep_paused: bool,
     pub apps: Vec<ProtectedAppItem>,
     pub frozen_pids: HashMap<String, Vec<u32>>,
 }
 
+fn config_file_path() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| h.join(".config").join("vroxory-vpn").join("protected_apps.json"))
+}
+
+fn load_persisted_enabled() -> Option<HashSet<String>> {
+    let path = config_file_path()?;
+    let content = fs::read_to_string(path).ok()?;
+    serde_json::from_str::<HashSet<String>>(&content).ok()
+}
+
+fn save_persisted_enabled(enabled_ids: &HashSet<String>) {
+    if let Some(path) = config_file_path() {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string(enabled_ids) {
+            let _ = fs::write(path, json);
+        }
+    }
+}
+
 impl ProtectorManager {
     pub fn new() -> Self {
-        let default_apps = vec![
+        let saved_enabled = load_persisted_enabled();
+        let is_first_run = saved_enabled.is_none();
+        let enabled_set = saved_enabled.unwrap_or_default();
+
+        let mut default_apps = vec![
             ProtectedAppItem {
                 id: "chatgpt".into(),
                 name: "ChatGPT".into(),
@@ -73,12 +102,63 @@ impl ProtectorManager {
             },
         ];
 
+        for app in &mut default_apps {
+            if is_first_run {
+                // По умолчанию включаем защиту ключевых ИИ и мессенджеров
+                if app.id == "chatgpt" || app.id == "claude" || app.id == "telegram" {
+                    app.enabled = true;
+                }
+            } else {
+                app.enabled = enabled_set.contains(&app.id);
+            }
+        }
+
         Self {
-            global_enabled: false,
+            global_enabled: true,
+            keep_paused: true,
             apps: default_apps,
             frozen_pids: HashMap::new(),
         }
     }
+}
+
+pub fn find_pids_for_app(patterns: &[String]) -> Vec<u32> {
+    let mut pids = HashSet::new();
+    let my_pid = std::process::id();
+
+    for pat in patterns {
+        #[cfg(target_os = "macos")]
+        let queries: Vec<Vec<String>> = vec![
+            vec!["-x".into(), pat.clone()],
+            vec!["-f".into(), format!("{pat}.app")],
+            vec!["-f".into(), format!("/MacOS/{pat}")],
+        ];
+
+        #[cfg(not(target_os = "macos"))]
+        let queries: Vec<Vec<String>> = vec![
+            vec!["-x".into(), pat.clone()],
+            vec!["-f".into(), pat.clone()],
+        ];
+
+        for q in queries {
+            if let Ok(output) = Command::new("pgrep").args(&q).output() {
+                if output.status.success() {
+                    let out_str = String::from_utf8_lossy(&output.stdout);
+                    for line in out_str.lines() {
+                        if let Ok(pid) = line.trim().parse::<u32>() {
+                            if pid != my_pid && pid > 1 {
+                                pids.insert(pid);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut result: Vec<u32> = pids.into_iter().collect();
+    result.sort_unstable();
+    result
 }
 
 pub fn get_apps_status() -> Vec<ProtectedAppItem> {
@@ -86,17 +166,9 @@ pub fn get_apps_status() -> Vec<ProtectedAppItem> {
     let mgr = lock.get_or_insert_with(ProtectorManager::new);
 
     for app in &mut mgr.apps {
-        let mut running = false;
-        for pat in &app.process_patterns {
-            if let Ok(output) = Command::new("pgrep").arg("-x").arg(pat).output() {
-                if output.status.success() && !output.stdout.is_empty() {
-                    running = true;
-                    break;
-                }
-            }
-        }
-        app.is_running = running;
-        app.is_frozen = mgr.frozen_pids.contains_key(&app.id);
+        let pids = find_pids_for_app(&app.process_patterns);
+        app.is_running = !pids.is_empty();
+        app.is_frozen = mgr.frozen_pids.get(&app.id).map_or(false, |list| !list.is_empty());
     }
 
     mgr.apps.clone()
@@ -108,6 +180,13 @@ pub fn toggle_app_protection(app_id: &str, enabled: bool) -> Vec<ProtectedAppIte
     if let Some(app) = mgr.apps.iter_mut().find(|a| a.id == app_id) {
         app.enabled = enabled;
     }
+    let enabled_ids: HashSet<String> = mgr
+        .apps
+        .iter()
+        .filter(|a| a.enabled)
+        .map(|a| a.id.clone())
+        .collect();
+    save_persisted_enabled(&enabled_ids);
     drop(lock);
     get_apps_status()
 }
@@ -116,39 +195,74 @@ pub fn set_global_protection(enabled: bool) {
     let mut lock = PROTECTOR_STATE.lock().unwrap();
     let mgr = lock.get_or_insert_with(ProtectorManager::new);
     mgr.global_enabled = enabled;
+    for app in &mut mgr.apps {
+        app.enabled = enabled;
+    }
+    let enabled_ids: HashSet<String> = mgr
+        .apps
+        .iter()
+        .filter(|a| a.enabled)
+        .map(|a| a.id.clone())
+        .collect();
+    save_persisted_enabled(&enabled_ids);
 }
 
-pub fn freeze_protected_apps(app_handle: &AppHandle) {
+pub fn freeze_protected_apps(app_handle: &AppHandle) -> usize {
     let mut lock = PROTECTOR_STATE.lock().unwrap();
     let mgr = lock.get_or_insert_with(ProtectorManager::new);
-    if !mgr.global_enabled {
-        return;
-    }
 
+    let mut total_frozen = 0;
     for app in &mgr.apps {
         if !app.enabled {
             continue;
         }
-        for pat in &app.process_patterns {
-            let _ = Command::new("pkill").arg("-STOP").arg("-x").arg(pat).output();
+        let pids = find_pids_for_app(&app.process_patterns);
+        for &pid in &pids {
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGSTOP);
+            }
+            total_frozen += 1;
         }
-        mgr.frozen_pids.insert(app.id.clone(), vec![1]);
+        if !pids.is_empty() {
+            mgr.frozen_pids.insert(app.id.clone(), pids);
+        }
     }
 
-    let _ = app_handle.emit("apps-protection-frozen", true);
+    let is_any_frozen = !mgr.frozen_pids.is_empty();
+    let _ = app_handle.emit("apps-protection-frozen", is_any_frozen);
+    total_frozen
 }
 
-pub fn unfreeze_protected_apps(app_handle: &AppHandle) {
+pub fn unfreeze_protected_apps(app_handle: &AppHandle) -> usize {
     let mut lock = PROTECTOR_STATE.lock().unwrap();
     let mgr = lock.get_or_insert_with(ProtectorManager::new);
 
-    for app in &mgr.apps {
-        for pat in &app.process_patterns {
-            let _ = Command::new("pkill").arg("-CONT").arg("-x").arg(pat).output();
+    let mut total_resumed = 0;
+    for (_, pids) in mgr.frozen_pids.drain() {
+        for pid in pids {
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGCONT);
+            }
+            total_resumed += 1;
         }
     }
-    mgr.frozen_pids.clear();
+
     let _ = app_handle.emit("apps-protection-frozen", false);
+    total_resumed
+}
+
+pub fn has_enabled_apps() -> bool {
+    let mut lock = PROTECTOR_STATE.lock().unwrap();
+    let mgr = lock.get_or_insert_with(ProtectorManager::new);
+    mgr.apps.iter().any(|a| a.enabled)
+}
+
+pub fn is_frozen() -> bool {
+    let mut lock = PROTECTOR_STATE.lock().unwrap();
+    let mgr = lock.get_or_insert_with(ProtectorManager::new);
+    !mgr.frozen_pids.is_empty()
 }
 
 #[tauri::command]

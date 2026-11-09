@@ -71,6 +71,21 @@ pub async fn update_tray_indicator(
     let client = reqwest::Client::new();
     let ipv4 = ip_consensus::check_ipv4_consensus(&client).await;
 
+    let is_trusted_net = crate::network_detector::get_current_network_info().is_trusted;
+    let is_allowed = if let Some(ip) = ipv4.consensus_ip.as_deref() {
+        crate::allowed_rules::is_allowed(ip, ipv4.country_code.as_deref())
+    } else {
+        false
+    };
+
+    let is_safe = is_trusted_net || (connected && is_allowed);
+
+    if is_safe {
+        crate::app_protector::unfreeze_protected_apps(app);
+    } else if crate::app_protector::has_enabled_apps() {
+        crate::app_protector::freeze_protected_apps(app);
+    }
+
     #[cfg(desktop)]
     {
         let flag = if ipv4.flag.is_empty() {
@@ -79,13 +94,12 @@ pub async fn update_tray_indicator(
             &ipv4.flag
         };
         let ip_str = ipv4.consensus_ip.as_deref().unwrap_or("...");
-        let is_allowed = if let Some(ip) = ipv4.consensus_ip.as_deref() {
-            crate::allowed_rules::is_allowed(ip, ipv4.country_code.as_deref())
-        } else {
-            false
-        };
-        let dot = if !connected {
-            "⚪"
+        let is_frozen = crate::app_protector::is_frozen();
+
+        let dot = if is_frozen {
+            "⏸️"
+        } else if !connected {
+            if is_trusted_net { "🟢" } else { "⚪" }
         } else if is_allowed {
             "🟢"
         } else {

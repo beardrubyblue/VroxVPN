@@ -2,6 +2,17 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IpSourceDetail {
+    pub name: String,
+    pub ip: Option<String>,
+    pub country_code: Option<String>,
+    pub country_name: Option<String>,
+    pub flag: Option<String>,
+    pub matches_consensus: bool,
+    pub status: String, // "ok" | "mismatch" | "error"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IpConsensusResult {
     pub consensus_ip: Option<String>,
     pub country_code: Option<String>,
@@ -10,6 +21,7 @@ pub struct IpConsensusResult {
     pub flag: String,
     pub timezone: Option<String>,
     pub service_responses: HashMap<String, String>,
+    pub sources: Vec<IpSourceDetail>,
     pub is_consistent: bool,
 }
 
@@ -43,6 +55,7 @@ pub struct AiRouteResult {
     pub url: String,
     pub ip: Option<String>,
     pub loc: Option<String>,
+    pub flag: Option<String>,
     pub status: String, // "ok" | "error" | "blocked"
 }
 

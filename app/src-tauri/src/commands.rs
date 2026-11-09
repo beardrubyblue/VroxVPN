@@ -75,6 +75,7 @@ pub async fn connect(
                 }
             }
             crate::app_protector::unfreeze_protected_apps(&app);
+            crate::network_watcher::trigger_immediate_check(&app);
             Ok(())
         }
         Err(e) => {
@@ -134,6 +135,7 @@ pub async fn disconnect(app: AppHandle, state: State<'_, EngineState>) -> Result
             // no-op (см. disable_killswitch)
             engine::disable_killswitch(&app);
             crate::app_protector::freeze_protected_apps(&app);
+            crate::network_watcher::trigger_immediate_check(&app);
             Ok(())
         }
         Err(e) => {

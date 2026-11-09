@@ -57,6 +57,7 @@ dependencies = [
  "dirs 6.0.0",
  "futures",
  "hex",
+ "libc",
  "objc2",
  "objc2-foundation",
  "objc2-network-extension",

@@ -61,6 +61,7 @@ pub(super) fn watch_for_unexpected_disconnect(app: AppHandle, connection: Retain
             *guard = Slot::Idle;
             drop(guard);
             let _ = app.emit("vpn-disconnected-unexpectedly", status_to_str(status));
+            crate::network_watcher::trigger_immediate_check(&app);
         }
         // снимаем себя — задача наблюдателя на это соединение выполнена,
         // дальше его не зовут (на следующий connect зарегистрируется

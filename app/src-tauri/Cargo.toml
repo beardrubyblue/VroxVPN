@@ -33,6 +33,7 @@ percent-encoding = "2.3.2"
 dirs = "6.0.0"
 futures = "0.3.32"
 tokio = { version = "1.52.3", features = ["process", "rt", "time"] }
+libc = "0.2"
 tauri-plugin-clipboard-manager = "2.3.2"
 tauri-plugin-single-instance = "2.4.2"
 sha2 = "0.10"

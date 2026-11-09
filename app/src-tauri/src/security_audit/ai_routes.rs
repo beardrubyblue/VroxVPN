@@ -1,3 +1,4 @@
+use super::ip_consensus::country_code_to_flag;
 use super::types::AiRouteResult;
 use std::time::Duration;
 
@@ -33,6 +34,8 @@ pub async fn check_ai_routes(client: &reqwest::Client) -> Vec<AiRouteResult> {
                             }
                         }
 
+                        let flag = loc.as_deref().map(country_code_to_flag);
+
                         let status = match loc.as_deref() {
                             Some("RU") => "blocked",
                             Some(_) => "ok",
@@ -44,6 +47,7 @@ pub async fn check_ai_routes(client: &reqwest::Client) -> Vec<AiRouteResult> {
                             url: url.to_string(),
                             ip,
                             loc,
+                            flag,
                             status: status.to_string(),
                         }
                     } else {
@@ -52,6 +56,7 @@ pub async fn check_ai_routes(client: &reqwest::Client) -> Vec<AiRouteResult> {
                             url: url.to_string(),
                             ip: None,
                             loc: None,
+                            flag: None,
                             status: "error".to_string(),
                         }
                     }
@@ -61,6 +66,7 @@ pub async fn check_ai_routes(client: &reqwest::Client) -> Vec<AiRouteResult> {
                     url: url.to_string(),
                     ip: None,
                     loc: None,
+                    flag: None,
                     status: "error".to_string(),
                 },
             }

@@ -147,6 +147,16 @@ export interface LogEntry {
   msg: string;
 }
 
+export interface IpSourceDetail {
+  name: string;
+  ip: string | null;
+  country_code: string | null;
+  country_name: string | null;
+  flag: string | null;
+  matches_consensus: boolean;
+  status: string; // "ok" | "mismatch" | "error"
+}
+
 export interface IpConsensusResult {
   consensus_ip: string | null;
   country_code: string | null;
@@ -155,6 +165,7 @@ export interface IpConsensusResult {
   flag: string;
   timezone: string | null;
   service_responses: Record<string, string>;
+  sources?: IpSourceDetail[];
   is_consistent: boolean;
 }
 
@@ -184,6 +195,7 @@ export interface AiRouteResult {
   url: string;
   ip: string | null;
   loc: string | null;
+  flag?: string | null;
   status: string; // "ok" | "error" | "blocked"
 }
 

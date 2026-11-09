@@ -74,16 +74,42 @@ export function TrayPopover() {
     const unlistenStatus = listen("vpn-disconnected-unexpectedly", () => {
       fetchStatus();
       fetchAudit();
+      fetchExtraInfo();
     });
 
     const unlistenIp = listen<IpConsensusResult>("security-ip-updated", (event) => {
-      setReport((prev) => (prev ? { ...prev, ipv4: event.payload } : null));
+      setReport((prev) =>
+        prev
+          ? { ...prev, ipv4: event.payload }
+          : ({
+              ipv4: event.payload,
+              ipv6: { ip: null, country_code: null, flag: null, status: "disabled" },
+              dns: { dns_ip: null, geo: null, country_code: null, matches_exit: true },
+              timezone: { client_timezone: "", ip_timezone: null, matches: true, warning: null },
+              ai_routes: [],
+              direct_apps: { system_proxy_set: false, details: "" },
+              overall_status: "secure",
+              checked_at: Math.floor(Date.now() / 1000),
+            } as SecurityAuditReport),
+      );
+      fetchExtraInfo();
     });
+
+    const unlistenFrozen = listen("apps-protection-frozen", () => {
+      fetchExtraInfo();
+    });
+
+    const interval = setInterval(() => {
+      fetchStatus();
+      fetchExtraInfo();
+    }, 3000);
 
     return () => {
       window.removeEventListener("blur", handleBlur);
+      clearInterval(interval);
       unlistenStatus.then((fn) => fn());
       unlistenIp.then((fn) => fn());
+      unlistenFrozen.then((fn) => fn());
     };
   }, []);
 
@@ -136,7 +162,7 @@ export function TrayPopover() {
     <div
       style={{
         width: "100%",
-        height: "100vh",
+        height: "100%",
         background: "rgba(18, 18, 18, 0.96)",
         backdropFilter: "blur(28px)",
         WebkitBackdropFilter: "blur(28px)",
@@ -327,9 +353,19 @@ export function TrayPopover() {
           Защищаю
         </div>
         <div style={{ fontSize: 11, color: "var(--fg-muted, #a0a0a0)" }}>
-          {runningProtected.length > 0
-            ? `Активны: ${runningProtected.map((a) => a.name).join(", ")}`
-            : "Защищаемые приложения не запущены"}
+          {runningProtected.length > 0 ? (
+            runningProtected.some((a) => a.is_frozen) ? (
+              <span style={{ color: "#e3a932" }}>
+                ⏸️ На паузе: {runningProtected.filter((a) => a.is_frozen).map((a) => a.name).join(", ")}
+              </span>
+            ) : (
+              <span style={{ color: "#2ea043" }}>
+                ✓ Активны: {runningProtected.map((a) => a.name).join(", ")}
+              </span>
+            )
+          ) : (
+            "Защищаемые приложения не запущены"
+          )}
         </div>
       </div>
 

@@ -1,4 +1,4 @@
-use super::types::{IpConsensusResult, Ipv6Result};
+use super::types::{IpConsensusResult, IpSourceDetail, Ipv6Result};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -53,14 +53,14 @@ pub async fn check_ipv4_consensus(client: &reqwest::Client) -> IpConsensusResult
                     Ok(text) => {
                         let ip = text.trim().to_string();
                         if !ip.is_empty() && ip.contains('.') {
-                            Some((name.to_string(), ip))
+                            (name.to_string(), Some(ip))
                         } else {
-                            None
+                            (name.to_string(), None)
                         }
                     }
-                    Err(_) => None,
+                    Err(_) => (name.to_string(), None),
                 },
-                Err(_) => None,
+                Err(_) => (name.to_string(), None),
             }
         });
     }
@@ -69,9 +69,11 @@ pub async fn check_ipv4_consensus(client: &reqwest::Client) -> IpConsensusResult
     let mut responses: HashMap<String, String> = HashMap::new();
     let mut ip_counts: HashMap<String, usize> = HashMap::new();
 
-    for item in results.into_iter().flatten() {
-        *ip_counts.entry(item.1.clone()).or_insert(0) += 1;
-        responses.insert(item.0, item.1);
+    for (name, maybe_ip) in &results {
+        if let Some(ref ip) = maybe_ip {
+            *ip_counts.entry(ip.clone()).or_insert(0) += 1;
+            responses.insert(name.clone(), ip.clone());
+        }
     }
 
     let consensus_ip = ip_counts
@@ -80,7 +82,7 @@ pub async fn check_ipv4_consensus(client: &reqwest::Client) -> IpConsensusResult
         .map(|(ip, _)| ip);
 
     let is_consistent = if let Some(ref primary) = consensus_ip {
-        responses.values().all(|v| v == primary)
+        !responses.is_empty() && responses.values().all(|v| v == primary)
     } else {
         false
     };
@@ -91,13 +93,69 @@ pub async fn check_ipv4_consensus(client: &reqwest::Client) -> IpConsensusResult
     let mut timezone = None;
     let mut flag = "🌐".to_string();
 
-    if let Some(ref ip) = consensus_ip {
-        if let Some(geo) = fetch_geo_with_cache(client, ip).await {
+    let consensus_geo = if let Some(ref ip) = consensus_ip {
+        let g = fetch_geo_with_cache(client, ip).await;
+        if let Some(ref geo) = g {
             flag = country_code_to_flag(&geo.country_code);
-            country_code = Some(geo.country_code);
-            country_name = geo.country_name;
-            city = geo.city;
-            timezone = geo.timezone;
+            country_code = Some(geo.country_code.clone());
+            country_name = geo.country_name.clone();
+            city = geo.city.clone();
+            timezone = geo.timezone.clone();
+        }
+        g
+    } else {
+        None
+    };
+
+    let mut sources = Vec::new();
+    for (name, maybe_ip) in results {
+        match maybe_ip {
+            Some(ip) => {
+                let matches_consensus = consensus_ip.as_deref() == Some(&ip);
+                let (src_cc, src_cn, src_flag) = if matches_consensus {
+                    if let Some(ref cg) = consensus_geo {
+                        (
+                            Some(cg.country_code.clone()),
+                            cg.country_name.clone(),
+                            Some(country_code_to_flag(&cg.country_code)),
+                        )
+                    } else {
+                        (None, None, None)
+                    }
+                } else {
+                    let other_geo = fetch_geo_with_cache(client, &ip).await;
+                    if let Some(ref og) = other_geo {
+                        (
+                            Some(og.country_code.clone()),
+                            og.country_name.clone(),
+                            Some(country_code_to_flag(&og.country_code)),
+                        )
+                    } else {
+                        (None, None, None)
+                    }
+                };
+
+                sources.push(IpSourceDetail {
+                    name,
+                    ip: Some(ip),
+                    country_code: src_cc,
+                    country_name: src_cn,
+                    flag: src_flag,
+                    matches_consensus,
+                    status: if matches_consensus { "ok".into() } else { "mismatch".into() },
+                });
+            }
+            None => {
+                sources.push(IpSourceDetail {
+                    name,
+                    ip: None,
+                    country_code: None,
+                    country_name: None,
+                    flag: None,
+                    matches_consensus: false,
+                    status: "error".into(),
+                });
+            }
         }
     }
 
@@ -109,6 +167,7 @@ pub async fn check_ipv4_consensus(client: &reqwest::Client) -> IpConsensusResult
         flag,
         timezone,
         service_responses: responses,
+        sources,
         is_consistent,
     }
 }
