@@ -5,7 +5,7 @@ import { countryCodeFromName } from "@/design/country";
 import type { Server } from "@/types";
 
 // Расстояние от верха капсулы до верха стрелки-подсказки над ней.
-const ARROW_GAP = 48;
+const ARROW_GAP = 38;
 
 interface ShieldScreenProps {
   connected: boolean;
@@ -90,8 +90,8 @@ export function ShieldScreen({ connected, busy, server, onToggle, onOpenLocation
   const near = p > 0.55;
 
   // морфинг: широкая pill → круглый disc
-  const W = 320 - (320 - 80) * p; // 320 → 80
-  const H = 66 + (80 - 66) * p; // 66 → 80
+  const W = 280 - (280 - 74) * p; // 280 → 74
+  const H = 60 + (74 - 60) * p; // 60 → 74
   // верх стрелки-подсказки над центром капсулы
   const arrowOffset = H / 2 + ARROW_GAP;
   const pillOp = clamp(1 - p / 0.42, 0, 1);
@@ -158,8 +158,8 @@ export function ShieldScreen({ connected, busy, server, onToggle, onOpenLocation
             left: "50%",
             top: slotRel * 100 + "%",
             transform: "translate(-50%, -50%)",
-            width: 104,
-            height: 104,
+            width: 96,
+            height: 96,
             borderRadius: "50%",
             cursor: connected ? "default" : "pointer",
             border: seated
@@ -176,11 +176,11 @@ export function ShieldScreen({ connected, busy, server, onToggle, onOpenLocation
         >
           {/* прицел-крестик */}
           {!seated && (
-            <svg width="104" height="104" viewBox="0 0 104 104" style={{ position: "absolute", inset: 0, opacity: 0.4 }}>
-              <line x1="52" y1="14" x2="52" y2="26" stroke="var(--fg-dim)" strokeWidth="1.2" />
-              <line x1="52" y1="78" x2="52" y2="90" stroke="var(--fg-dim)" strokeWidth="1.2" />
-              <line x1="14" y1="52" x2="26" y2="52" stroke="var(--fg-dim)" strokeWidth="1.2" />
-              <line x1="78" y1="52" x2="90" y2="52" stroke="var(--fg-dim)" strokeWidth="1.2" />
+            <svg width="96" height="96" viewBox="0 0 96 96" style={{ position: "absolute", inset: 0, opacity: 0.4 }}>
+              <line x1="48" y1="12" x2="48" y2="24" stroke="var(--fg-dim)" strokeWidth="1.2" />
+              <line x1="48" y1="72" x2="48" y2="84" stroke="var(--fg-dim)" strokeWidth="1.2" />
+              <line x1="12" y1="48" x2="24" y2="48" stroke="var(--fg-dim)" strokeWidth="1.2" />
+              <line x1="72" y1="48" x2="84" y2="48" stroke="var(--fg-dim)" strokeWidth="1.2" />
             </svg>
           )}
           {/* пульс-кольца при стыковке */}
@@ -190,8 +190,8 @@ export function ShieldScreen({ connected, busy, server, onToggle, onOpenLocation
                 key={i}
                 style={{
                   position: "absolute",
-                  width: 104,
-                  height: 104,
+                  width: 96,
+                  height: 96,
                   borderRadius: "50%",
                   border: "1px solid var(--fg)",
                   opacity: 0,
@@ -241,21 +241,21 @@ export function ShieldScreen({ connected, busy, server, onToggle, onOpenLocation
               left: 0,
               top: 0,
               height: "100%",
-              width: 320,
+              width: 280,
               display: "flex",
               alignItems: "center",
-              gap: 14,
-              padding: "0 8px 0 18px",
+              gap: 12,
+              padding: "0 8px 0 16px",
               opacity: pillOp,
               whiteSpace: "nowrap",
               pointerEvents: "none",
             }}
           >
-            <FlagDot code={code} size={34} />
+            <FlagDot code={code} size={30} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div
                 style={{
-                  fontSize: 15,
+                  fontSize: 14,
                   fontWeight: 500,
                   letterSpacing: "-0.01em",
                   overflow: "hidden",
@@ -275,8 +275,8 @@ export function ShieldScreen({ connected, busy, server, onToggle, onOpenLocation
                 onOpenLocations();
               }}
               style={{
-                width: 52,
-                height: 52,
+                width: 44,
+                height: 44,
                 borderRadius: 999,
                 border: "none",
                 display: "flex",
@@ -288,7 +288,7 @@ export function ShieldScreen({ connected, busy, server, onToggle, onOpenLocation
                 pointerEvents: pillOp > 0.2 ? "auto" : "none",
               }}
             >
-              <Ic.globe s={20} />
+              <Ic.globe s={18} />
             </button>
           </div>
           {/* содержимое disc */}
@@ -303,7 +303,7 @@ export function ShieldScreen({ connected, busy, server, onToggle, onOpenLocation
               pointerEvents: "none",
             }}
           >
-            {seated ? <Ic.lock s={26} /> : <FlagDot code={code} size={42} />}
+            {seated ? <Ic.lock s={22} /> : <FlagDot code={code} size={36} />}
           </div>
         </div>
 

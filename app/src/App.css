@@ -52,8 +52,8 @@
 }
 
 .macos-drag-header {
-  height: 40px;
-  min-height: 40px;
+  height: 38px;
+  min-height: 38px;
   flex-shrink: 0;
   width: 100%;
   display: flex;
@@ -170,6 +170,10 @@ textarea {
 }
 .scrollable::-webkit-scrollbar {
   display: none;
+}
+
+.is-desktop {
+  --screen-top: 10px;
 }
 
 .is-desktop .scrollable {

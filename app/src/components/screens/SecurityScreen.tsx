@@ -326,10 +326,10 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
       >
         <div
           style={{
-            padding: "calc(env(safe-area-inset-top, 0px) + 16px) 16px 100px",
+            padding: "var(--screen-top) 16px 80px",
             display: "flex",
             flexDirection: "column",
-            gap: 16,
+            gap: 10,
             color: "var(--fg)",
           }}
         >
@@ -382,59 +382,16 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
       {/* ── ВКЛАДКА 1: ПРОВЕРКА (DEEP AUDIT) ─────────────────── */}
       {activeTab === "audit" && (
         <>
-          <div>
-            <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 4px 0", letterSpacing: "-0.02em" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0, letterSpacing: "-0.02em" }}>
               Проверка
             </h1>
-            <div style={{ fontSize: 12, color: "var(--fg-muted)", lineHeight: 1.4 }}>
-              Глубокая проверка: мульти-сервисный IP, IPv6, DNS, часовой пояс и маршруты к ИИ-ассистентам.
-            </div>
-          </div>
-
-          {/* Верхний сводный баннер */}
-          <div
-            style={{
-              background: "var(--bg-elev-1)",
-              border: `1px solid var(--line)`,
-              borderRadius: 16,
-              padding: 14,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <div
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: "50%",
-                  background: `${bannerColor}20`,
-                  color: bannerColor,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: 16,
-                  fontWeight: 700,
-                }}
-              >
-                {isLeak ? "!" : isWarning ? "*" : "✓"}
-              </div>
-              <div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{bannerTitle}</div>
-                <div className="mono" style={{ fontSize: 11, color: "var(--fg-dim)", marginTop: 2 }}>
-                  Проверено в {checkedTimeStr}
-                </div>
-              </div>
-            </div>
-
             <button
               onClick={onRefresh}
               disabled={loading}
               style={{
-                padding: "7px 12px",
-                borderRadius: 9,
+                padding: "5px 10px",
+                borderRadius: 8,
                 border: "1px solid var(--line-strong)",
                 background: "var(--bg-elev-2)",
                 color: "var(--fg)",
@@ -444,8 +401,45 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
                 opacity: loading ? 0.6 : 1,
               }}
             >
-              {loading ? "..." : "Проверить ещё раз"}
+              {loading ? "..." : "Обновить"}
             </button>
+          </div>
+
+          {/* Верхний сводный баннер */}
+          <div
+            style={{
+              background: "var(--bg-elev-1)",
+              border: `1px solid var(--line)`,
+              borderRadius: 14,
+              padding: "10px 12px",
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <div
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: "50%",
+                background: `${bannerColor}20`,
+                color: bannerColor,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 15,
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              {isLeak ? "!" : isWarning ? "*" : "✓"}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--fg)" }}>{bannerTitle}</div>
+              <div className="mono" style={{ fontSize: 10, color: "var(--fg-dim)", marginTop: 1 }}>
+                Проверено в {checkedTimeStr}
+              </div>
+            </div>
           </div>
 
           {/* Список проверок */}
@@ -453,95 +447,105 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
             style={{
               background: "var(--bg-elev-1)",
               border: "1px solid var(--line)",
-              borderRadius: 16,
+              borderRadius: 14,
               overflow: "hidden",
               display: "flex",
               flexDirection: "column",
             }}
           >
             {/* Внешний IP */}
-            <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ color: isIpAllowed ? "#2ea043" : "#e3a932" }}>
-                  {isIpAllowed ? "✓" : "!"}
+            <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--line)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ color: isIpAllowed ? "#2ea043" : "#e3a932", fontSize: 13, fontWeight: 700 }}>
+                    {isIpAllowed ? "✓" : "!"}
+                  </span>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>Внешний IP</span>
+                </div>
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 600,
+                    padding: "2px 6px",
+                    borderRadius: 5,
+                    background: isIpAllowed ? "rgba(46, 160, 67, 0.15)" : "rgba(227, 169, 50, 0.15)",
+                    color: isIpAllowed ? "#2ea043" : "#e3a932",
+                  }}
+                >
+                  {isIpAllowed ? "защищён" : "проверьте"}
                 </span>
-                <span style={{ fontSize: 13, fontWeight: 600 }}>Внешний IP</span>
               </div>
-              <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
+              <div className="mono" style={{ fontSize: 12, fontWeight: 600, marginTop: 3 }}>
                 {ipv4?.consensus_ip ?? "Определяется..."} {ipv4?.flag} {ipv4?.country_name ?? ipv4?.country_code}
               </div>
-              <div style={{ fontSize: 12, color: isIpAllowed ? "var(--fg-muted)" : "#e3a932", marginTop: 2 }}>
+              <div style={{ fontSize: 11, color: isIpAllowed ? "var(--fg-dim)" : "#e3a932", marginTop: 2 }}>
                 {isIpAllowed
-                  ? "Все сервисы видят один адрес, и он разрешён правилами."
+                  ? "Совпадает по всем зеркалам"
                   : ipv4?.is_consistent
-                    ? `Все сервисы видят один адрес (${ipv4.consensus_ip}), но он НЕ входит в список разрешённых стран/IP (${activeProfile?.allowed_countries.join(", ") || "нет разрешённых стран"}).`
-                    : "Сервисы проверки видят разные адреса (признак раздельной маршрутизации)."}
+                    ? "IP не в списке разрешённых"
+                    : "Раздельная маршрутизация"}
               </div>
             </div>
 
             {/* Программы без прокси */}
-            <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
+            <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--line)" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ color: "#2ea043" }}>✓</span>
+                <span style={{ color: "#2ea043", fontSize: 13, fontWeight: 700 }}>✓</span>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>Программы без прокси</span>
               </div>
-              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 4 }}>
-                {directApps?.details ?? "Системный прокси не задан — все программы идут одним путём через адаптер vrox.vpn."}
+              <div style={{ fontSize: 11, color: directApps?.system_proxy_set ? "#e3a932" : "var(--fg-dim)", marginTop: 2 }}>
+                {directApps?.system_proxy_set ? "Включён системный прокси" : "Прямой маршрут через туннель"}
               </div>
             </div>
 
             {/* IPv6 */}
-            <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
+            <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--line)" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ color: ipv6?.status === "leaking" ? "var(--danger)" : "#2ea043" }}>
+                <span style={{ color: ipv6?.status === "leaking" ? "var(--danger)" : "#2ea043", fontSize: 13, fontWeight: 700 }}>
                   {ipv6?.status === "leaking" ? "!" : "✓"}
                 </span>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>IPv6</span>
               </div>
-              <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
-                {ipv6?.ip ? `${ipv6.ip} ${ipv6.flag ?? ""} (${ipv6.country_code ?? ""})` : "IPv6 отключён / нет утечки"}
+              <div className="mono" style={{ fontSize: 12, fontWeight: 600, marginTop: 3 }}>
+                {ipv6?.ip ? `${ipv6.ip} ${ipv6.flag ?? ""} (${ipv6.country_code ?? ""})` : "Отключён"}
               </div>
-              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 2 }}>
+              <div style={{ fontSize: 11, color: ipv6?.status === "leaking" ? "var(--danger)" : "var(--fg-dim)", marginTop: 2 }}>
                 {ipv6?.status === "leaking"
-                  ? "Утечка: реальный IPv6 вашего домашнего провайдера идёт в обход туннеля!"
+                  ? "Утечка IPv6"
                   : ipv6?.ip
-                    ? "IPv6 выходит через разрешённый адрес узла."
-                    : "IPv6 безопасно заблокирован / недоступен."}
+                    ? "Туннелирован"
+                    : "Утечек нет"}
               </div>
             </div>
 
             {/* DNS */}
-            <div style={{ padding: 14, borderBottom: "1px solid var(--line)" }}>
+            <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--line)" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ color: dns?.matches_exit ? "#2ea043" : "var(--danger)" }}>
+                <span style={{ color: dns?.matches_exit ? "#2ea043" : "var(--danger)", fontSize: 13, fontWeight: 700 }}>
                   {dns?.matches_exit ? "✓" : "!"}
                 </span>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>DNS</span>
               </div>
-              <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
+              <div className="mono" style={{ fontSize: 12, fontWeight: 600, marginTop: 3 }}>
                 {dns?.dns_ip ?? "Защищённый DNS"} {dns?.geo ? `· ${dns.geo}` : ""}
               </div>
-              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 2 }}>
-                {dns?.matches_exit
-                  ? "DNS-сервер в той же стране, что и IP."
-                  : "DNS утечка: DNS-запросы идут через сторонний или провайдерский сервер!"}
+              <div style={{ fontSize: 11, color: dns?.matches_exit ? "var(--fg-dim)" : "var(--danger)", marginTop: 2 }}>
+                {dns?.matches_exit ? "В стране узла (без утечек)" : "Утечка DNS"}
               </div>
             </div>
 
             {/* Часовой пояс */}
-            <div style={{ padding: 14 }}>
+            <div style={{ padding: "10px 12px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ color: timezone?.matches ? "#2ea043" : "#e3a932" }}>
+                <span style={{ color: timezone?.matches ? "#2ea043" : "#e3a932", fontSize: 13, fontWeight: 700 }}>
                   {timezone?.matches ? "✓" : "*"}
                 </span>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>Часовой пояс</span>
               </div>
-              <div style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 4, lineHeight: 1.4 }}>
-                {timezone?.warning ? (
-                  <span>{timezone.warning}</span>
-                ) : (
-                  <span>Часовой пояс системы ({timezone?.client_timezone}) совпадает с часовым поясом IP.</span>
-                )}
+              <div style={{ fontSize: 11, color: timezone?.matches ? "var(--fg-dim)" : "#e3a932", marginTop: 2 }}>
+                {timezone?.matches
+                  ? `Совпадает (${timezone?.client_timezone})`
+                  : timezone?.warning || "Не совпадает с IP"}
               </div>
             </div>
           </div>
@@ -549,14 +553,13 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
           {/* Ответы сервисов (Источники IP) - в точности как в Kordon */}
           <div
             style={{
-              marginTop: 12,
               background: "var(--bg-elev-1)",
               border: "1px solid var(--line)",
-              borderRadius: 16,
-              padding: 14,
+              borderRadius: 14,
+              padding: "10px 12px",
               display: "flex",
               flexDirection: "column",
-              gap: 10,
+              gap: 8,
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -564,7 +567,7 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
                 <span
                   style={{
                     color: matchingSourcesCount === activeSources.length && activeSources.length > 0 ? "#2ea043" : "#e3a932",
-                    fontSize: 14,
+                    fontSize: 13,
                     fontWeight: 700,
                   }}
                 >
@@ -574,23 +577,19 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
               </div>
               <span
                 style={{
-                  fontSize: 11,
-                  fontWeight: 500,
+                  fontSize: 10,
+                  fontWeight: 600,
                   color: matchingSourcesCount === activeSources.length ? "var(--fg-dim)" : "#e3a932",
                   background: matchingSourcesCount === activeSources.length ? "rgba(255, 255, 255, 0.04)" : "rgba(227, 169, 50, 0.12)",
-                  padding: "2px 7px",
-                  borderRadius: 6,
+                  padding: "2px 6px",
+                  borderRadius: 5,
                 }}
               >
                 {matchingSourcesCount}/{activeSources.length} совпадают
               </span>
             </div>
 
-            <div style={{ fontSize: 12, color: "var(--fg-muted)" }}>
-              Это сервисы, у которых vrox.vpn спрашивает ваш внешний IP:
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {displaySources.map((src) => {
                 const isExcluded = Boolean(disabledServices[src.name]);
                 const isMatch = src.matches_consensus ?? (src.ip === ipv4?.consensus_ip);
@@ -740,49 +739,41 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
                 );
               })}
             </div>
-
-            <div style={{ fontSize: 11, color: "var(--fg-dim)", lineHeight: 1.45, marginTop: 4 }}>
-              Это сервисы, у которых приложение спрашивает ваш внешний IP. Если весь трафик идёт через VPN, адреса совпадают. Если VPN пускает часть сайтов напрямую (например, российские), снимите галочку с сервисов, которые открываются напрямую, чтобы они не вызывали ложных предупреждений.
-            </div>
           </div>
 
           {/* Маршрут до ИИ-сервисов - точно как в Kordon */}
           <div
             style={{
-              marginTop: 12,
               background: "var(--bg-elev-1)",
               border: "1px solid var(--line)",
-              borderRadius: 16,
-              padding: 14,
+              borderRadius: 14,
+              padding: "10px 12px",
               display: "flex",
               flexDirection: "column",
-              gap: 10,
+              gap: 8,
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ color: aiRoutes.every((r) => r.status === "ok") ? "#2ea043" : "#e3a932", fontSize: 14, fontWeight: 700 }}>
+                <span style={{ color: aiRoutes.every((r) => r.status === "ok") ? "#2ea043" : "#e3a932", fontSize: 13, fontWeight: 700 }}>
                   {aiRoutes.every((r) => r.status === "ok") ? "✓" : "!"}
                 </span>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>Маршрут до ИИ-сервисов</span>
               </div>
               <span
                 style={{
-                  fontSize: 11,
-                  fontWeight: 500,
+                  fontSize: 10,
+                  fontWeight: 600,
                   color: aiRoutes.every((r) => r.status === "ok") ? "var(--fg-dim)" : "var(--danger)",
                   background: aiRoutes.every((r) => r.status === "ok") ? "rgba(255, 255, 255, 0.04)" : "rgba(217, 74, 56, 0.12)",
-                  padding: "2px 7px",
-                  borderRadius: 6,
+                  padding: "2px 6px",
+                  borderRadius: 5,
                 }}
               >
                 {aiRoutes.filter((r) => r.status === "ok").length}/{aiRoutes.length} доступно
               </span>
             </div>
-            <div style={{ fontSize: 12, color: "var(--fg-muted)" }}>
-              Какой адрес и страну видят прямые серверы ИИ при подключении:
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {aiRoutes.map((r) => {
                 const isOk = r.status === "ok";
                 const isBlocked = r.status === "blocked";
