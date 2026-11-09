@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "clean": "bash ../packaging/clean.sh",
     "preview": "vite preview",
     "lint": "eslint .",
     "tauri": "tauri"

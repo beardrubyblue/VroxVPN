@@ -126,4 +126,6 @@ if [[ "$1" == "--publish" ]]; then
         --repo "beardrubyblue/VroxVPN"
     echo ""
     echo "✓ Опубликовано: https://github.com/beardrubyblue/VroxVPN/releases/tag/${TAG}"
+    echo "==> Очистка исходников сборки..."
+    rm -rf "$BUILD_DIR/hysteria"
 fi

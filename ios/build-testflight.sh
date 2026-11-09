@@ -98,6 +98,10 @@ fi
 echo ""
 echo "✓ Готово: $IPA_PATH (CFBundleVersion $APP_VERSION)"
 echo ""
+
+echo "==> Очистка промежуточных архивов..."
+rm -rf "$ARCHIVE_PATH"
+
 echo "==> [4/4] Загрузка в App Store Connect:"
 echo "  xcrun altool --upload-app -f \"$IPA_PATH\" -t ios \\"
 echo "    -u <Apple ID email> -p <app-specific-password>"

@@ -55,4 +55,9 @@ CONTROL
 # dpkg-deb есть только на Linux — собираем пакет в том же Docker.
 docker run --rm -v "$OUT:/out" debian:stable-slim \
     dpkg-deb --root-owner-group --build "/out/$(basename "$PKG")" >/dev/null
+
+echo "==> Очистка промежуточных файлов сборки..."
+rm -rf "$PKG"
+rm -rf "$REPO/crates/vroxgw/target/docker"
+
 echo "✓ $PKG.deb"
