@@ -35,6 +35,23 @@ pub fn detect_router() -> Option<(String, String, String)> {
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(content) = std::fs::read_to_string("/proc/net/arp") {
+            for line in content.lines().skip(1) {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if parts.len() >= 6 {
+                    let ip = parts[0];
+                    let flags = parts[2];
+                    let mac = parts[3];
+                    let dev = parts[5];
+                    if flags == "0x2" && !mac.starts_with("00:00:00") {
+                        return Some((ip.to_string(), mac.to_string(), dev.to_string()));
+                    }
+                }
+            }
+        }
+    }
     None
 }
 

@@ -61,7 +61,7 @@ pub fn check_timezone(ip_timezone: Option<&str>) -> TimezoneResult {
 }
 
 fn detect_local_timezone() -> String {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         if let Ok(path) = std::fs::read_link("/etc/localtime") {
             let s = path.to_string_lossy().to_string();

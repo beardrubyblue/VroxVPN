@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { isMobile } from "@/utils/platform";
 import type {
   SecurityAuditReport,
   IpSourceDetail,
@@ -350,7 +351,9 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
             { id: "allowed", label: "Разрешено" },
             { id: "networks", label: "Сети" },
           ] as const
-        ).map((tab) => {
+        )
+          .filter((tab) => !isMobile || tab.id !== "apps")
+          .map((tab) => {
           const isActive = activeTab === tab.id;
           return (
             <button
