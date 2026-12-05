@@ -70,6 +70,25 @@ echo "==> [1/3] Go-фреймворк и Archive (tauri ios build, Release — A
 (cd "$APP_DIR" && APPLE_DEVELOPMENT_TEAM="$TEAM_ID" \
     pnpm tauri ios build --archive-only --ci --target aarch64 --build-number "$BUILD_NUMBER")
 
+# Tauri может дописать номер к версии. App Store Connect принимает до
+# трёх компонентов CFBundleVersion, поэтому у обоих бандлов оставляем номер.
+APP_BUNDLE="$ARCHIVE_PATH/Products/Applications/vrox.vpn.app"
+EXTENSION="$APP_BUNDLE/PlugIns/VroxTunnelExtension.appex"
+if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_BUNDLE/Info.plist")" != "$BUILD_NUMBER" ||
+      "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$EXTENSION/Info.plist")" != "$BUILD_NUMBER" ]]; then
+    codesign -d --extract-certificates="$BACKUP_DIR/signing-cert" "$APP_BUNDLE"
+    IDENTITY="$(openssl x509 -inform DER -in "$BACKUP_DIR/signing-cert0" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)"
+    for bundle in "$EXTENSION" "$APP_BUNDLE"; do
+        entitlements="$BACKUP_DIR/$(basename "$bundle").entitlements"
+        codesign -d --xml --entitlements :- "$bundle" > "$entitlements"
+        plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$bundle/Info.plist"
+        codesign --force --sign "$IDENTITY" --timestamp=none --generate-entitlement-der \
+            --entitlements "$entitlements" "$bundle"
+    done
+    plutil -replace ApplicationProperties.CFBundleVersion -string "$BUILD_NUMBER" "$ARCHIVE_PATH/Info.plist"
+    codesign --verify --deep --strict "$APP_BUNDLE"
+fi
+
 echo "==> [2/3] Export (.ipa, Manual-подпись)"
 xcodebuild -exportArchive \
     -archivePath "$ARCHIVE_PATH" \
@@ -84,11 +103,10 @@ fi
 
 # App Store Connect требует одинаковый CFBundleVersion у приложения и
 # встроенного расширения — проверяем по архиву, а не верим на слово.
-APP_BUNDLE="$ARCHIVE_PATH/Products/Applications/vrox.vpn.app"
 APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_BUNDLE/Info.plist")"
 EXT_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' \
-    "$APP_BUNDLE/PlugIns/VroxTunnelExtension.appex/Info.plist")"
-if [[ "$APP_VERSION" != "$EXT_VERSION" ]]; then
+    "$EXTENSION/Info.plist")"
+if [[ "$APP_VERSION" != "$BUILD_NUMBER" || "$EXT_VERSION" != "$BUILD_NUMBER" ]]; then
     echo "✗ CFBundleVersion не совпадает: app=$APP_VERSION, extension=$EXT_VERSION" >&2
     exit 1
 fi

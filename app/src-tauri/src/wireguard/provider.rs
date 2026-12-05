@@ -4,7 +4,8 @@
 //! сетевых настроек тоннеля (Go эти поля игнорирует).
 
 use super::WireGuardProfile;
-use crate::config_gen::{keep_in_tunnel, resolve_server_addresses, ExcludedRoutes};
+use crate::config_gen::{keep_in_tunnel, ExcludedRoutes};
+use vrox_core::config_gen::resolve_server_addresses;
 
 /// MTU, если в конфиге его нет (wg-easy не пишет): 1280, как официальный
 /// WireGuard для iOS — с десктопными 1420 тоннель на iPhone «подключался»,
