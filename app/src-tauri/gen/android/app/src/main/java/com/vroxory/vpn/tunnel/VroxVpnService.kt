@@ -79,15 +79,12 @@ class VroxVpnService : VpnService() {
       // идёт мимо тоннеля — иначе тоннель завернул бы сам себя
       .addDisallowedApplication(packageName)
     addAddress(builder, args.inet4Addr)
-    builder.addRoute("0.0.0.0", 0)
+    (args.ipv4Routes ?: listOf("0.0.0.0/0")).forEach { addRoute(builder, it) }
     args.inet6Addr?.let {
       addAddress(builder, it)
-      builder.addRoute("::", 0)
+      (args.ipv6Routes ?: listOf("::/0")).forEach { addRoute(builder, it) }
     }
-    // excludeRoute — только Android 13+. На 12 обход RU и локальной сети
-    // не работает (всё идёт в тоннель); сервер и так мимо — через
-    // addDisallowedApplication выше
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (args.ipv4Routes == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       args.ipv4Exclude.forEach { builder.excludeRoute(parsePrefix(it)) }
       if (args.inet6Addr != null) args.ipv6Exclude.forEach { builder.excludeRoute(parsePrefix(it)) }
     }
@@ -101,6 +98,11 @@ class VroxVpnService : VpnService() {
   private fun addAddress(builder: Builder, cidr: String) {
     val (address, prefix) = cidr.split("/").let { it[0] to (it.getOrNull(1)?.toInt() ?: 32) }
     builder.addAddress(address, prefix)
+  }
+
+  private fun addRoute(builder: Builder, cidr: String) {
+    val prefix = parsePrefix(cidr)
+    builder.addRoute(prefix.address, prefix.prefixLength)
   }
 
   private fun parsePrefix(cidr: String): IpPrefix {

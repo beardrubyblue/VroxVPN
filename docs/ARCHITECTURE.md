@@ -9,7 +9,7 @@
 
 ## Обзор: текущее состояние
 
-Один UI-кодбейс (Tauri 2: Rust + React 19) на Linux и iOS/iPadOS. На
+Один UI-кодбейс (Tauri 2: Rust + React 19) на Linux, Android и iOS/iPadOS. На
 Mac (Apple Silicon) ставится та же iOS-сборка из TestFlight —
 отдельной macOS-сборки нет (убрана, см. конец журнала). Старое
 GTK4/libadwaita-приложение на Python и ветка `tauri-rewrite` — история,
@@ -20,7 +20,7 @@ GTK4/libadwaita-приложение на Python и ветка `tauri-rewrite` �
 | Тоннель | sidecar `vroxcore` (форк hysteria2), TUN `tun-vroxory` | `NEPacketTunnelProvider` + Go `netunnel` (gomobile) |
 | Управление из Rust | `engine/linux/` — `pkexec` + `privileged_helper.sh` | `engine/macos/` — `NETunnelProviderManager` через `objc2-network-extension` |
 | Kill switch | nftables | `includeAllNetworks` |
-| RU-bypass | geoip в `ipv4Exclude` + directDomains (DNS-сниффер) | geoip в `excludedRoutes`, доменов нет |
+| Маршрутизация Hysteria2 | выбранные домены и CIDR через `tun-vroxory` | тот же список через `includedRoutes` |
 | Статистика/память | `/proc/net/dev`, RSS через helper | `sendProviderMessage` → `GetStats` из Go + `phys_footprint` |
 | Экономия памяти | — | только на iPhone/iPad (`memoryConstrained`, на Mac выключена) |
 | История трафика (30 дней) | пишет Rust (`traffic_history/recorder.rs`) | пишет расширение (`netunnel/history.go`) в App Group |
@@ -29,12 +29,11 @@ GTK4/libadwaita-приложение на Python и ветка `tauri-rewrite` �
 ### Слои
 
 1. **Go-ядро** (`packaging/hysteria2-patch/`). `build.sh` клонирует
-   upstream `apernet/hysteria`, накладывает патч directDomains и
+   upstream `apernet/hysteria`, накладывает патчи маршрутизации и
    копирует наши файлы. Из этого дерева собираются:
    - `vroxcore` — CLI-клиент для Linux (linux-amd64/arm64), кладётся в
      `app/src-tauri/binaries/` (не коммитится);
-   - `netunnel` — пакет для NE-расширения: виртуальный TUN без fd,
-     настоящий gVisor-стек, relay TCP/UDP через `hysteria/core/client`,
+   - `netunnel` — пакет для NE-расширения и Android VpnService: gVisor-стек, relay TCP/UDP через `hysteria/core/client`,
      лимиты relay-соединений, эвикшен при нехватке памяти (iOS),
      периодический и вызванный ошибками QUIC-реконнект. Биндится через
      `gomobile bind` в `ios/Frameworks/GoNetunnel.xcframework`
@@ -43,13 +42,13 @@ GTK4/libadwaita-приложение на Python и ветка `tauri-rewrite` �
    — `excludeAPNs`/`excludeLocalNetworks`/… выставляет Rust на
    `NEVPNProtocol`, не расширение. Расширение определяет, запущено ли
    оно на Mac (`isiOSAppOnMac`), и передаёт Go `memoryConstrained`.
-   Качает пакеты `packetFlow` ↔ Go, применяет `excludedRoutes`, отвечает
+   Качает пакеты `packetFlow` ↔ Go, применяет маршруты, отвечает
    на `handleAppMessage` (трафик + разбивка памяти), на `wake()` форсит
    реконнект.
 3. **Rust-бэкенд** (`app/src-tauri/src/`) — control-plane: подписки
    (`subscription.rs`), генерация конфига (`config_gen.rs`: YAML для
-   Linux, JSON `providerConfiguration` + `excludedRoutes` для NE),
-   настройки (`settings.rs`), geoip/geosite, пинг, трей (только
+   Linux, JSON для NE и Android VpnService),
+   настройки (`settings.rs`), пинг, трей (только
    desktop), самообновление (только Linux). `engine.rs` через `#[cfg]`
    ре-экспортирует `engine::linux` либо `engine::macos` (последний — для
    `any(target_os = "macos", target_os = "ios")`; macOS-таргет Rust
@@ -1535,3 +1534,17 @@ CoreDNS.
 дозвонился — например, у выхода нет IPv6) больше не считается признаком
 мёртвого тоннеля и не копит streak для реконнекта. Браузер на RST сразу
 откатывается на IPv4.
+
+## Кеши сборки и системная авторизация на Linux
+
+- Tauri переиспользует Vite-сборку по хешу исходников, зависимостей и параметров
+  Vite. Android и iOS берут Go-компоненты из общего кеша подготовленного форка.
+  Стандартная iOS-сборка использует arm64 для устройств и Apple Silicon Mac.
+  Для симулятора задаётся `VROX_IOS_GO_TARGET=ios,iossimulator`.
+- Linux собирает Go-sidecar для выбранной архитектуры. Сборка шлюза сохраняет
+  Cargo-кеш и слой Docker с компилятором между упаковками .deb.
+- Linux-помощник получает полномочия в системном диалоге Polkit при подключении.
+  VPN, маршруты и правила Kill switch живут в пределах этой сессии. Закрытие
+  канала управления запускает очистку. При обновлении .deb удаляется правило
+  старой версии, которое позволяло выполнять помощник и vroxcore без пароля.
+  Для установки .deb из клиента действует отдельная системная авторизация.

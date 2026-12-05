@@ -1,3 +1,5 @@
+import { supportsSecurityAudit } from "@/utils/platform";
+
 export type Page = "shield" | "security" | "stats" | "settings" | "nodes" | "logs";
 
 const TABS: { id: Page; label: string }[] = [
@@ -25,7 +27,7 @@ export function ViewSwitcher({ page, onChange }: ViewSwitcherProps) {
         flexShrink: 0,
       }}
     >
-      {TABS.map((t) => {
+      {TABS.filter((tab) => supportsSecurityAudit || tab.id !== "security").map((t) => {
         const active = page === t.id;
         return (
           <button

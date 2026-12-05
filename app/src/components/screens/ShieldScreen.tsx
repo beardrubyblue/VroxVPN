@@ -9,6 +9,7 @@ const ARROW_GAP = 38;
 
 interface ShieldScreenProps {
   connected: boolean;
+  killSwitchActive: boolean;
   busy: boolean;
   server: Server | null;
   onToggle: () => void;
@@ -19,7 +20,7 @@ interface ShieldScreenProps {
 // капсулу страны ВВЕРХ в круглый слот по центру; при стыковке канал
 // активируется (морфинг pill → disc + замок + пульс-кольца). Тяни вниз,
 // чтобы отключить. Тап по капсуле/слоту — тоже переключает.
-export function ShieldScreen({ connected, busy, server, onToggle, onOpenLocations }: ShieldScreenProps) {
+export function ShieldScreen({ connected, killSwitchActive, busy, server, onToggle, onOpenLocations }: ShieldScreenProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState(false);
   const [progress, setProgress] = useState(connected ? 1 : 0);
@@ -102,7 +103,9 @@ export function ShieldScreen({ connected, busy, server, onToggle, onOpenLocation
     : "top 0.5s cubic-bezier(.4,.05,.2,1), width 0.5s cubic-bezier(.4,.05,.2,1), height 0.5s cubic-bezier(.4,.05,.2,1), background 0.4s, color 0.4s, box-shadow 0.3s";
 
   const code = server ? countryCodeFromName(server.name) : "";
-  const subLabel = busy
+  const subLabel = killSwitchActive
+    ? "KILL SWITCH ACTIVE · TAP TO DISCONNECT"
+    : busy
     ? connected
       ? "DISCONNECTING…"
       : "CONNECTING…"

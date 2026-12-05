@@ -65,7 +65,7 @@
 		1E81BD6B453D87B7F7B1597B /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		22115E2946D96785E2AD467D /* subscription_cache.rs */ = {isa = PBXFileReference; path = subscription_cache.rs; sourceTree = "<group>"; };
 		306B9C1792E7B1C53FA262A6 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
-		33F77ADF5EA533A912EFA493 /* disconnect.rs */ = {isa = PBXFileReference; path = disconnect.rs; sourceTree = "<group>"; };
+		33F77ADF5EA533A912EFA493 /* session.rs */ = {isa = PBXFileReference; path = session.rs; sourceTree = "<group>"; };
 		3595A55C473DB098987099F2 /* app_update.rs */ = {isa = PBXFileReference; path = app_update.rs; sourceTree = "<group>"; };
 		361321D86FEA5C038B22FD01 /* routes.rs */ = {isa = PBXFileReference; path = routes.rs; sourceTree = "<group>"; };
 		3842AE2A64FB9933D0400EA4 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
@@ -77,7 +77,6 @@
 		50AB47C0FCFA16B72598937F /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		538DF3F4F012875C2E63F7AE /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		54BC81F346680E0C6A8E5F07 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
-		55699D37CB2C4571A509CA9B /* setup.rs */ = {isa = PBXFileReference; path = setup.rs; sourceTree = "<group>"; };
 		56F577DF5951E3B38D75D626 /* corp.rs */ = {isa = PBXFileReference; path = corp.rs; sourceTree = "<group>"; };
 		618A1162401609A2267D52F0 /* helper.rs */ = {isa = PBXFileReference; path = helper.rs; sourceTree = "<group>"; };
 		682535EEFE1DA20BE07B123C /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
@@ -193,11 +192,10 @@
 			isa = PBXGroup;
 			children = (
 				B2FC15BBAA85337765CD9515 /* connect.rs */,
-				33F77ADF5EA533A912EFA493 /* disconnect.rs */,
+				33F77ADF5EA533A912EFA493 /* session.rs */,
 				618A1162401609A2267D52F0 /* helper.rs */,
 				D050017F49FC313D9DA6FD5D /* killswitch.rs */,
 				54BC81F346680E0C6A8E5F07 /* mod.rs */,
-				55699D37CB2C4571A509CA9B /* setup.rs */,
 				AEE1E7A9BA1D8271EF0FA5FB /* stats.rs */,
 				95282FD90006440FA82835AA /* update.rs */,
 			);
@@ -588,7 +586,7 @@
 				CODE_SIGN_ENTITLEMENTS = ../../../../ios/TunnelExtension/VroxTunnelExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4.1.0;
+				CURRENT_PROJECT_VERSION = 4.1.1;
 				DEVELOPMENT_TEAM = QRZT5R3Q28;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -621,7 +619,7 @@
 				CODE_SIGN_ENTITLEMENTS = ../../../../ios/TunnelExtension/VroxTunnelExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4.1.0;
+				CURRENT_PROJECT_VERSION = 4.1.1;
 				DEVELOPMENT_TEAM = QRZT5R3Q28;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (

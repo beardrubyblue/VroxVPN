@@ -15,6 +15,12 @@ extern "C" {
 fn is_engine_connected(app: &AppHandle) -> bool {
     let state = app.state::<crate::engine::EngineState>();
     let guard = state.0.lock().unwrap();
+    #[cfg(target_os = "linux")]
+    return match &*guard {
+        crate::engine::Slot::Connected(connection) => connection.handle.is_running(),
+        _ => false,
+    };
+    #[cfg(not(target_os = "linux"))]
     matches!(&*guard, crate::engine::Slot::Connected(_))
 }
 
@@ -73,6 +79,10 @@ pub fn start_network_watcher(app: AppHandle) {
 }
 
 pub fn trigger_immediate_check(app: &AppHandle) {
+    if !crate::security_audit::is_available() {
+        return;
+    }
+
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let connected = is_engine_connected(&handle);

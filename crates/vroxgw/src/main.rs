@@ -16,6 +16,7 @@ async fn main() -> ExitCode {
         Some("run") => daemon::run().await,
         Some("status") => cli::status(),
         Some("nodes") => cli::nodes(),
+        Some("xray-rules") => cli::xray_rules(args.get(1).map(String::as_str)),
         Some("switch") => cli::switch(args.get(1).map(String::as_str)),
         _ => {
             println!("{}", cli::USAGE);

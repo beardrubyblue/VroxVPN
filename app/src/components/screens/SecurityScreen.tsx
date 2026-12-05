@@ -144,7 +144,6 @@ export function SecurityScreen({ report, loading, onRefresh }: SecurityScreenPro
     loadNetworks();
 
     const unlistenIp = listen("security-ip-updated", () => {
-      onRefresh();
       loadApps();
     });
     const unlistenFrozen = listen("apps-protection-frozen", () => {

@@ -23,30 +23,20 @@ const RETRY_DELAY: Duration = Duration::from_secs(30);
 pub async fn run() -> Result<(), String> {
     let config = Config::load()?;
     let mut shutdown = Shutdown::new()?;
-    nat::install(&config.lan)?;
-    // С kill switch форвардинг открывается только при живом тоннеле.
-    if let Err(e) = forward::set_forwarding(!config.killswitch) {
+    let saved_forwarding = forward::is_enabled()?;
+    nat::install(&config.lan, &config.routing, config.killswitch)?;
+    if let Err(e) = forward::set_forwarding(true) {
         nat::remove();
         return Err(e);
     }
 
     supervise(&config, &mut shutdown).await;
 
-    if let Err(e) = forward::set_forwarding(false) {
+    if let Err(e) = forward::set_forwarding(saved_forwarding) {
         eprintln!("[vroxgw] {e}");
     }
     nat::remove();
     Ok(())
-}
-
-/// Тоннель не работает — с kill switch закрываем форвардинг.
-fn mark_down(config: &Config, state: State) {
-    if config.killswitch {
-        if let Err(e) = forward::set_forwarding(false) {
-            eprintln!("[vroxgw] {e}");
-        }
-    }
-    state.save();
 }
 
 /// Пробует узлы по порядку; первый, через который прошёл трафик, — наш.
@@ -58,7 +48,11 @@ async fn connect_first(config: &Config, last_failed: Option<&str>) -> Result<(Tu
         let name = candidate.server.name.clone();
         eprintln!("[vroxgw] подключаюсь к «{name}»");
         State::new(Status::Connecting, Some(name.clone()), None).save();
-        let mut tunnel = match Tunnel::spawn(&candidate.server, config.ru_bypass) {
+        let mut tunnel = match Tunnel::spawn(
+            &candidate.server,
+            &config.routing,
+            config.probe_url.as_deref(),
+        ) {
             Ok(tunnel) => tunnel,
             Err(e) => {
                 last_error = e;
@@ -91,7 +85,7 @@ async fn supervise(config: &Config, shutdown: &mut Shutdown) {
             Ok(connected) => connected,
             Err(e) => {
                 eprintln!("[vroxgw] {e}");
-                mark_down(config, State::new(Status::Error, None, Some(e)));
+                State::new(Status::Error, None, Some(e)).save();
                 if shutdown.sleep(RETRY_DELAY).await {
                     return;
                 }
@@ -100,9 +94,6 @@ async fn supervise(config: &Config, shutdown: &mut Shutdown) {
         };
 
         let name = candidate.server.name.clone();
-        if let Err(e) = forward::set_forwarding(true) {
-            eprintln!("[vroxgw] {e}");
-        }
         let mut state = State::new(Status::Connected, Some(name.clone()), None);
         state.latency_ms = candidate.latency_ms;
         state.save();
@@ -115,7 +106,7 @@ async fn supervise(config: &Config, shutdown: &mut Shutdown) {
             End::Failed(reason) => {
                 eprintln!("[vroxgw] «{name}»: {reason}");
                 last_failed = Some(candidate.server.raw_uri);
-                mark_down(config, State::new(Status::Error, Some(name), Some(reason)));
+                State::new(Status::Error, Some(name), Some(reason)).save();
             }
         }
     }

@@ -87,8 +87,8 @@ pub async fn fetch_subscription(url: &str, timeout_secs: u64) -> Result<(Vec<Ser
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .build()
         .map_err(|e| e.to_string())?;
-    let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
-    let resp = resp.error_for_status().map_err(|e| e.to_string())?;
+    let resp = client.get(url).send().await.map_err(|e| e.without_url().to_string())?;
+    let resp = resp.error_for_status().map_err(|e| e.without_url().to_string())?;
 
     let userinfo = resp
         .headers()
@@ -97,7 +97,7 @@ pub async fn fetch_subscription(url: &str, timeout_secs: u64) -> Result<(Vec<Ser
         .map(parse_userinfo)
         .unwrap_or_default();
 
-    let mut text = resp.text().await.map_err(|e| e.to_string())?;
+    let mut text = resp.text().await.map_err(|e| e.without_url().to_string())?;
     text = text.trim().to_string();
 
     let is_plain = text.starts_with("hysteria2://")

@@ -3,12 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { LogEntry } from "@/types";
 
-type LogFilter = "ALL" | "DESYNC" | "ROUTE" | "DNS" | "ERRORS";
+type LogFilter = "ALL" | "CONNECTION" | "ROUTING" | "DNS" | "ERRORS";
 
-const FILTERS: LogFilter[] = ["ALL", "DESYNC", "ROUTE", "DNS", "ERRORS"];
+const FILTERS: LogFilter[] = ["ALL", "CONNECTION", "ROUTING", "DNS", "ERRORS"];
 
 const LEVEL_COLORS: Record<string, string> = {
-  DESYNC: "#c084fc",
   ROUTE: "#4ade80",
   DNS: "#38bdf8",
   DIAL: "#22d3ee",
@@ -27,30 +26,36 @@ export function LogsScreen({ onBack, pushToast }: LogsScreenProps) {
   const [filter, setFilter] = useState<LogFilter>("ALL");
   const scrollRef = useRef<HTMLDivElement>(null);
   const userScrolledUp = useRef(false);
+  const logVersion = useRef(0);
 
   useEffect(() => {
     let active = true;
+    let nextPoll: ReturnType<typeof setTimeout> | undefined;
     const fetchLogs = async () => {
+      const version = logVersion.current;
       try {
         const result = await invoke<LogEntry[]>("get_logs");
-        if (active) {
-          setLogs(result);
+        if (active && version === logVersion.current) {
+          setLogs(result.filter((entry) => entry.level !== "DESYNC"));
         }
       } catch {
-        // tunnel not active or error
+        // The tunnel may be starting or stopping between polls.
+      } finally {
+        if (active) nextPoll = setTimeout(fetchLogs, 1500);
       }
     };
-    fetchLogs();
-    const interval = setInterval(fetchLogs, 1500);
+    void fetchLogs();
     return () => {
       active = false;
-      clearInterval(interval);
+      clearTimeout(nextPoll);
     };
   }, []);
 
   const filtered = useMemo(() => {
     if (filter === "ALL") return logs;
-    if (filter === "ERRORS") return logs.filter((l) => l.level === "ERROR" || l.level === "WARN");
+    if (filter === "CONNECTION") return logs.filter((l) => l.level === "INFO" || l.level === "DIAL");
+    if (filter === "ROUTING") return logs.filter((l) => l.level === "ROUTE");
+    if (filter === "ERRORS") return logs.filter((l) => l.level === "ERROR" || l.level === "WARN" || l.level === "DIAL");
     return logs.filter((l) => l.level === filter);
   }, [logs, filter]);
 
@@ -80,6 +85,7 @@ export function LogsScreen({ onBack, pushToast }: LogsScreenProps) {
   const handleClear = async () => {
     try {
       await invoke("clear_logs");
+      logVersion.current += 1;
       setLogs([]);
       pushToast("Logs cleared", "info");
     } catch {
@@ -105,11 +111,12 @@ export function LogsScreen({ onBack, pushToast }: LogsScreenProps) {
         </div>
       </div>
 
-      <div style={{ display: "flex", gap: 6, padding: "8px 20px", overflowX: "auto" }}>
+      <div data-no-swipe-back style={{ display: "flex", flexShrink: 0, gap: 6, padding: "8px 20px", overflowX: "auto" }}>
         {FILTERS.map((f) => (
           <button
             key={f}
             onClick={() => setFilter(f)}
+            aria-pressed={filter === f}
             className="mono"
             style={{
               padding: "4px 10px",
@@ -137,6 +144,7 @@ export function LogsScreen({ onBack, pushToast }: LogsScreenProps) {
           border: "1px solid var(--line)",
           borderRadius: 16,
           overflowY: "auto",
+          touchAction: "pan-y",
           fontFamily: "JetBrains Mono, monospace",
           fontSize: 11,
           lineHeight: 1.5,

@@ -14,11 +14,12 @@ pub struct Config {
     /// `"auto"` — лучший по пингу, иначе точное имя узла из подписки.
     #[serde(default = "default_node")]
     pub node: String,
-    /// Российские IP и домены — напрямую, мимо тоннеля.
-    #[serde(default = "default_true")]
-    pub ru_bypass: bool,
-    /// Тоннель лёг — клиенты LAN остаются без интернета, а не уходят
-    /// напрямую в обход VPN.
+    /// URL для проверки тоннеля. Должен отвечать HTTP 2xx.
+    pub probe_url: Option<String>,
+    /// Optional domain/IP overrides for the shared policy.
+    #[serde(default)]
+    pub routing: vrox_core::config_gen::RoutingPolicy,
+    /// Block selected IPv4 addresses outside the tunnel interface.
     #[serde(default = "default_true")]
     pub killswitch: bool,
     /// Подсеть клиентов, трафик которых шлюз маскирует (NAT).
@@ -50,6 +51,11 @@ impl Config {
             toml::from_str(&text).map_err(|e| format!("ошибка в {CONFIG_FILE}: {e}"))?;
         if config.subscription_url.trim().is_empty() {
             return Err(format!("впишите subscription_url в {CONFIG_FILE}"));
+        }
+        if config.probe_url.as_deref().is_some_and(|url| {
+            !reqwest::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+        }) {
+            return Err(format!("probe_url в {CONFIG_FILE} должен быть HTTP(S)-адресом"));
         }
         Ok(config)
     }

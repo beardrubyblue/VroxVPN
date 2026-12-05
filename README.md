@@ -63,3 +63,15 @@ Apple Distribution и App Store provisioning-профили, см. doc-комм�
 ```bash
 ./ios/build-testflight.sh
 ```
+
+Android (arm64):
+
+```bash
+./android/build-apk.sh
+```
+
+Linux-шлюз (.deb для выбранной архитектуры):
+
+```bash
+./packaging/vroxgw/build-deb.sh arm64
+```

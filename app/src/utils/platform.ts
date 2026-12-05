@@ -1,20 +1,24 @@
-// Определение платформы по userAgent webview — синхронно и без
-// зависимостей (@tauri-apps/plugin-os тянет отдельный Rust-плагин ради
-// одной проверки, а async-команда дала бы мелькание UI до ответа).
-// На iOS (WKWebView) userAgent содержит iPhone/iPad; на десктопной
-// macOS-сборке Tauri — обычный WebKit без них, так что специфичные для
-// десктопа элементы там остаются.
-export const isIOS =
-  typeof navigator !== "undefined" &&
-  (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    // iPadOS 13+ маскируется под Mac в UA — отличаем по наличию тач-ввода
-    (/Macintosh/.test(navigator.userAgent) && "ontouchend" in document));
+declare global {
+  interface Window {
+    __VROX_APPLE_RUNTIME__?: "ios" | "macos";
+  }
+}
 
-// Linux-сборка (десктоп). iOS-сборка на Mac — не Linux.
-export const isLinux = typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+// В iOS-сборке Tauri устанавливает платформу до запуска JS. User-Agent
+// остаётся запасным вариантом для превью в браузере и других сборок.
+const appleRuntime = typeof window !== "undefined" ? window.__VROX_APPLE_RUNTIME__ : undefined;
+const userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "";
+
+export const isIOS =
+  appleRuntime === "ios" ||
+  (appleRuntime === undefined &&
+    (/iPhone|iPad|iPod/.test(userAgent) ||
+      (/Macintosh/.test(userAgent) && typeof document !== "undefined" && "ontouchend" in document)));
 
 // Android-сборка: как iOS — мобильная, без выхода из приложения
 // (тоннель держит VpnService, а не открытое окно).
-export const isAndroid = typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
-
+export const isAndroid = appleRuntime === undefined && /Android/.test(userAgent);
+export const isLinux = appleRuntime === undefined && /Linux/.test(userAgent) && !isAndroid;
 export const isMobile = isIOS || isAndroid;
+export const isDesktop = typeof window !== "undefined" && !isMobile;
+export const supportsSecurityAudit = !isIOS;

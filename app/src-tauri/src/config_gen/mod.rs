@@ -15,4 +15,9 @@ pub use linux::{generate_config, generate_wireguard_config};
 pub use ne::{
     generate_excluded_routes, generate_provider_config_json, keep_in_tunnel, ExcludedRoutes,
 };
-pub use vrox_core::config_gen::resolve_server_addresses;
+/// Ordinary Hysteria2 profiles use our shared selective routes. Corporate and
+/// manually imported protocols keep their own routing policy.
+pub fn routing_policy(server: &vrox_core::subscription::Server) -> Option<vrox_core::config_gen::RoutingPolicy> {
+    (server.resolved_protocol() == "hysteria2" && !corp::is_corp_node(server))
+        .then(vrox_core::config_gen::RoutingPolicy::default)
+}

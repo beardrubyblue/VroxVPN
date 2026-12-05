@@ -1,19 +1,17 @@
 //! Процесс `vroxcore` (наш форк hysteria2) и проверка, что трафик
 //! реально проходит через тоннель.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::time::Duration;
 
 use tokio::process::{Child, Command};
-use vrox_core::bypass::{load_ru_cidrs, load_ru_domains, BypassDirs};
-use vrox_core::config_gen::{generate_yaml, RuBypass, TUN_NAME};
+use vrox_core::config_gen::{generate_yaml, RoutingPolicy, TunRouting};
 use vrox_core::subscription::Server;
 
-use crate::settings::paths::{BUNDLED_ROOT, RUN_CONFIG, RUN_DIR, STATE_ROOT, VROXCORE_BIN};
+use crate::settings::paths::{RUN_CONFIG, RUN_DIR, VROXCORE_BIN};
 
-/// Отвечает 204 без тела — дешёвая проверка «интернет через тоннель есть».
-const PROBE_URL: &str = "http://cp.cloudflare.com/generate_204";
+const DEFAULT_PROBE_URL: &str = "https://www.gstatic.com/generate_204";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Сколько ждать первого успешного запроса через тоннель после запуска.
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -22,22 +20,27 @@ const READY_INTERVAL: Duration = Duration::from_secs(1);
 pub struct Tunnel {
     child: Child,
     probe_client: reqwest::Client,
+    probe_url: Option<String>,
 }
 
-pub fn bypass_dirs() -> BypassDirs {
-    BypassDirs { user_root: STATE_ROOT.into(), bundled_root: BUNDLED_ROOT.into() }
+const HEALTH_PROXY: &str = "127.0.0.1:17883";
+
+fn health_password() -> Result<String, String> {
+    let mut random = [0; 24];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut source| source.read_exact(&mut random))
+        .map_err(|error| error.to_string())?;
+    Ok(random.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// YAML с паролем сервера — в /run (tmpfs), файл сразу 0600: write +
 /// chmod оставляли бы окно, когда он читается всеми. Сам каталог 0755 —
 /// в нём же state.json для `vroxgw status` без sudo.
-fn write_config(server: &Server, is_ru_bypass: bool) -> Result<(), String> {
-    let bypass = is_ru_bypass.then(|| {
-        let dirs = bypass_dirs();
-        let (ipv4, ipv6) = load_ru_cidrs(&dirs);
-        RuBypass { ipv4, ipv6, domains: load_ru_domains(&dirs) }
-    });
-    let yaml = generate_yaml(server, bypass, &[])?;
+fn write_config(server: &Server, policy: &RoutingPolicy, password: &str) -> Result<(), String> {
+    let routing = TunRouting {
+        policy, system_dns: false, ipv6: false, health_proxy: Some((HEALTH_PROXY, password)),
+    };
+    let yaml = generate_yaml(server, Some(routing), &[])?;
     std::fs::create_dir_all(RUN_DIR).map_err(|e| e.to_string())?;
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -50,8 +53,18 @@ fn write_config(server: &Server, is_ru_bypass: bool) -> Result<(), String> {
 }
 
 impl Tunnel {
-    pub fn spawn(server: &Server, is_ru_bypass: bool) -> Result<Self, String> {
-        write_config(server, is_ru_bypass)?;
+    pub fn spawn(server: &Server, policy: &RoutingPolicy, probe_url: Option<&str>) -> Result<Self, String> {
+        let password = health_password()?;
+        write_config(server, policy, &password)?;
+        let proxy = reqwest::Proxy::all(format!("http://{HEALTH_PROXY}"))
+            .map_err(|error| error.to_string())?
+            .basic_auth("vroxgw", &password);
+        let probe_client = reqwest::Client::builder()
+            .no_proxy()
+            .proxy(proxy)
+            .timeout(PROBE_TIMEOUT)
+            .build()
+            .map_err(|error| error.to_string())?;
         // stdout/stderr наследуются — лог vroxcore идёт в journald вместе
         // с логом демона (journalctl -u vroxgw).
         let child = Command::new(VROXCORE_BIN)
@@ -59,19 +72,13 @@ impl Tunnel {
             .kill_on_drop(true)
             .spawn()
             .map_err(|e| format!("не удалось запустить {VROXCORE_BIN}: {e}"))?;
-        // Запрос привязан к TUN-интерфейсу (SO_BINDTODEVICE): без этого,
-        // пока hysteria2 ещё не поставил маршруты, проверка ушла бы
-        // напрямую через LAN и «успешно» прошла при мёртвом тоннеле.
-        let probe_client = reqwest::Client::builder()
-            .interface(TUN_NAME)
-            .timeout(PROBE_TIMEOUT)
-            .build()
-            .map_err(|e| e.to_string())?;
-        Ok(Self { child, probe_client })
+        Ok(Self { child, probe_client, probe_url: probe_url.map(str::to_owned) })
     }
 
     pub async fn probe(&self) -> bool {
-        match self.probe_client.get(PROBE_URL).send().await {
+        let url = self.probe_url.as_deref().unwrap_or(DEFAULT_PROBE_URL);
+        match self.probe_client.get(url).send().await {
+            Ok(response) if self.probe_url.is_some() => response.status().is_success(),
             Ok(response) => response.status() == reqwest::StatusCode::NO_CONTENT,
             Err(_) => false,
         }

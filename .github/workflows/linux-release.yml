@@ -1,0 +1,77 @@
+name: Linux release packages
+
+on:
+  push:
+    branches:
+      - 'codex/release-v*'
+    paths-ignore:
+      - 'version.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    env:
+      ARCH: ${{ matrix.arch }}
+      CARGO_BUILD_JOBS: 4
+      GOMAXPROCS: 4
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.26.4'
+          cache-dependency-path: packaging/hysteria2-patch/prepare.sh
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev \
+            librsvg2-dev libssl-dev patchelf
+          rustup default stable
+          corepack enable
+      - name: Build desktop client
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build --bundles deb --ci
+      - name: Build gateway
+        run: ./packaging/vroxgw/build-deb.sh "$ARCH"
+      - name: Verify and collect packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          version="$(node -p "require('./app/package.json').version")"
+          shopt -s nullglob
+          desktop=(app/src-tauri/target/release/bundle/deb/*.deb)
+          gateway="packaging/vroxgw/build/vroxgw_${version}_${ARCH}.deb"
+          test "${#desktop[@]}" -eq 1
+          for package in "${desktop[0]}" "$gateway"; do
+            test "$(dpkg-deb -f "$package" Architecture)" = "$ARCH"
+            test "$(dpkg-deb -f "$package" Version)" = "$version"
+          done
+          cp "${desktop[0]}" "release-assets/vrox.vpn_${version}_${ARCH}.deb"
+          cp "$gateway" release-assets/
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: release-assets/*.deb
+          if-no-files-found: error

@@ -1,15 +1,12 @@
 //! Работа с поднятым тоннелем: следим за процессом и связью, по таймеру
-//! перечитываем подписку и RU-списки — без переподключения, пока узел
+//! перечитываем подписку — без переподключения, пока узел
 //! в подписке не изменился.
 
 use std::time::Duration;
 
-use vrox_core::bypass::{update_ru_cidrs, update_ru_domains};
-
 use super::nodes;
 use super::tunnel::Tunnel;
 use crate::shutdown::Shutdown;
-use crate::settings::paths::STATE_ROOT;
 use crate::settings::Config;
 
 const HEALTH_INTERVAL: Duration = Duration::from_secs(30);
@@ -22,21 +19,8 @@ pub enum End {
     Failed(String),
 }
 
-/// Новые RU-списки вступят в силу при следующем подключении: перезапуск
-/// тоннеля ради них не стоит обрыва соединений у клиентов.
-async fn refresh_bypass() {
-    let root = std::path::Path::new(STATE_ROOT);
-    if let Err(e) = update_ru_cidrs(root).await {
-        eprintln!("[vroxgw] geoip не обновлён: {e}");
-    }
-    if let Err(e) = update_ru_domains(root).await {
-        eprintln!("[vroxgw] geosite не обновлён: {e}");
-    }
-}
-
 /// `Some` — узел пропал или изменился в подписке, пора переподключаться.
 async fn refresh(config: &Config, raw_uri: &str) -> Option<String> {
-    refresh_bypass().await;
     match nodes::fetch(&config.subscription_url).await {
         Ok(servers) if !servers.iter().any(|server| server.raw_uri == raw_uri) => {
             Some("узел изменился или пропал из подписки".into())

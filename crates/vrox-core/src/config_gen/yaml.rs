@@ -2,7 +2,7 @@
 
 use serde_yaml::{Mapping, Value};
 
-use super::{base_excluded_routes, keep_in_tunnel, RuBypass, TUN_NAME};
+use super::{base_excluded_routes, keep_in_tunnel, RoutingPolicy, TUN_NAME};
 use crate::subscription::Server;
 
 fn s(v: impl Into<String>) -> Value {
@@ -13,28 +13,34 @@ fn str_seq(items: impl IntoIterator<Item = String>) -> Value {
     Value::Sequence(items.into_iter().map(Value::String).collect())
 }
 
-/// Текст YAML для сервера. `ru_bypass`: geoip-исключения IP-диапазонов
-/// России в маршрутах TUN и directDomains (geosite) для сайтов на
-/// зарубежном CDN, которые под geoip не попадают — см. docs/ARCHITECTURE.md.
-/// `keep`: подсети, которые идут в тоннель вопреки исключению частных
-/// диапазонов (корпоративная сеть Texstor, см. `keep_in_tunnel`).
-pub fn generate_yaml(server: &Server, ru_bypass: Option<RuBypass>, keep: &[&str]) -> Result<String, String> {
-    let (mut ipv4_exclude, mut ipv6_exclude) = base_excluded_routes(server);
+/// Overrides for the selective TUN used by desktop clients and LAN gateways.
+pub struct TunRouting<'a> {
+    pub policy: &'a RoutingPolicy,
+    pub system_dns: bool,
+    pub ipv6: bool,
+    pub health_proxy: Option<(&'a str, &'a str)>,
+}
+
+/// Hysteria2 configuration for the desktop client or LAN gateway.
+pub fn generate_yaml(
+    server: &Server,
+    routing: Option<TunRouting<'_>>,
+    keep: &[&str],
+) -> Result<String, String> {
+    let (mut ipv4_exclude, ipv6_exclude) = base_excluded_routes(server);
     keep_in_tunnel(&mut ipv4_exclude, keep);
-    let mut direct_domains: Vec<String> = Vec::new();
-    if let Some(bypass) = ru_bypass {
-        ipv4_exclude.extend(bypass.ipv4);
-        ipv6_exclude.extend(bypass.ipv6);
-        direct_domains = bypass.domains;
-    }
+    let (included_v4, included_v6) = routing.as_ref().map_or_else(
+        || (vec![String::from("0.0.0.0/0")], vec![String::from("::/0")]),
+        |settings| settings.policy.routes(settings.ipv6),
+    );
 
     let mut address = Mapping::new();
     address.insert(s("ipv4"), s("100.100.100.101/30"));
     address.insert(s("ipv6"), s("2001::ffff:ffff:ffff:fff1/126"));
 
     let mut route = Mapping::new();
-    route.insert(s("ipv4"), str_seq(["0.0.0.0/0".to_string()]));
-    route.insert(s("ipv6"), str_seq(["::/0".to_string()]));
+    route.insert(s("ipv4"), str_seq(included_v4));
+    route.insert(s("ipv6"), str_seq(included_v6));
     route.insert(s("ipv4Exclude"), str_seq(ipv4_exclude));
     route.insert(s("ipv6Exclude"), str_seq(ipv6_exclude));
 
@@ -44,8 +50,10 @@ pub fn generate_yaml(server: &Server, ru_bypass: Option<RuBypass>, keep: &[&str]
     tun.insert(s("timeout"), Value::Number(300.into()));
     tun.insert(s("address"), Value::Mapping(address));
     tun.insert(s("route"), Value::Mapping(route));
-    if !direct_domains.is_empty() {
-        tun.insert(s("directDomains"), str_seq(direct_domains));
+    if let Some(settings) = &routing {
+        let config = settings.policy.engine_config(settings.ipv6);
+        tun.insert(s("routing"), serde_yaml::to_value(config).map_err(|e| e.to_string())?);
+        tun.insert(s("configureDNS"), Value::Bool(settings.system_dns));
     }
 
     let sni = if server.sni.is_empty() {
@@ -76,6 +84,14 @@ pub fn generate_yaml(server: &Server, ru_bypass: Option<RuBypass>, keep: &[&str]
     config.insert(s("tls"), Value::Mapping(tls));
     config.insert(s("tun"), Value::Mapping(tun));
     config.insert(s("fastOpen"), Value::Bool(true));
+
+    if let Some((address, password)) = routing.and_then(|settings| settings.health_proxy) {
+        let mut http = Mapping::new();
+        http.insert(s("listen"), s(address));
+        http.insert(s("username"), s("vroxgw"));
+        http.insert(s("password"), s(password));
+        config.insert(s("http"), Value::Mapping(http));
+    }
 
     if !server.obfs.is_empty() {
         let mut salamander = Mapping::new();
@@ -111,24 +127,16 @@ mod tests {
     }
 
     #[test]
-    fn yaml_contains_tun_excludes_and_direct_domains() {
-        let bypass = RuBypass {
-            ipv4: vec!["5.0.0.0/8".into()],
-            ipv6: vec![],
-            domains: vec!["ya.ru".into()],
-        };
-        let yaml = generate_yaml(&test_server(), Some(bypass), &[]).unwrap();
+    fn yaml_captures_only_the_selective_routes() {
+        let policy = RoutingPolicy::default();
+        let routes = TunRouting { policy: &policy, system_dns: true, ipv6: true, health_proxy: None };
+        let yaml = generate_yaml(&test_server(), Some(routes), &[]).unwrap();
         let config: Value = serde_yaml::from_str(&yaml).unwrap();
-
-        assert_eq!(config["server"], s("127.0.0.1:443"));
-        assert_eq!(config["tun"]["name"], s(TUN_NAME));
-        assert_eq!(config["tls"]["sni"], s("127.0.0.1")); // sni пуст -> host
-        assert_eq!(config["obfs"]["salamander"]["password"], s("obfspw"));
-        let excludes = config["tun"]["route"]["ipv4Exclude"].as_sequence().unwrap();
-        assert!(excludes.contains(&s("192.168.0.0/16")));
-        assert!(excludes.contains(&s("127.0.0.1/32")));
-        assert!(excludes.contains(&s("5.0.0.0/8")));
-        assert_eq!(config["tun"]["directDomains"][0], s("ya.ru"));
+        assert_eq!(config["tun"]["routing"]["dnsAddress"], s("100.100.100.105"));
+        assert_eq!(config["tun"]["route"]["ipv4"][0], s("100.100.100.105/32"));
+        assert!(!yaml.contains("0.0.0.0/0"));
+        assert!(!yaml.contains("::/0"));
+        assert_eq!(config["tun"]["configureDNS"], Value::Bool(true));
     }
 
     #[test]

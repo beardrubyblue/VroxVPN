@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "vrox.vpn",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "identifier": "com.vroxory.vpn",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "bash ../packaging/cache/frontend.sh",
     "frontendDist": "../dist"
   },
   "app": {
@@ -55,12 +55,6 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": ["binaries/vroxcore"],
-    "resources": [
-      "resources/privileged_helper.sh",
-      "resources/geoip/*",
-      "resources/geosite/*"
-    ],
     "linux": {
       "deb": {
         "depends": [
@@ -69,8 +63,10 @@
           "nftables",
           "iproute2",
           "procps",
+          "util-linux",
           "iputils-ping",
-          "wireguard-tools"
+          "wireguard-tools",
+          "systemd-resolved | resolvconf"
         ],
         "postInstallScript": "scripts/postinst.sh",
         "postRemoveScript": "scripts/postrm.sh",

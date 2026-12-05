@@ -1,4 +1,7 @@
 {
+  "build": {
+    "beforeBuildCommand": "bash ../android/build-go-aar.sh && bash ../packaging/cache/frontend.sh"
+  },
   "bundle": {
     "externalBin": [],
     "android": {

@@ -5,10 +5,6 @@
 pub const CONFIG_FILE: &str = "/etc/vroxgw/config.toml";
 /// Наш форк hysteria2 (тот же бинарник, что sidecar Linux-приложения).
 pub const VROXCORE_BIN: &str = "/usr/lib/vroxgw/vroxcore";
-/// Встроенные снимки RU-списков (`geoip/`, `geosite/` внутри).
-pub const BUNDLED_ROOT: &str = "/usr/share/vroxgw";
-/// Постоянные данные: скачанные RU-списки, кеш подписки, выбор узла.
-pub const STATE_ROOT: &str = "/var/lib/vroxgw";
 /// Последняя удачно скачанная подписка — шлюз поднимается и тогда,
 /// когда сервер подписки недоступен.
 pub const SERVERS_CACHE: &str = "/var/lib/vroxgw/servers.json";

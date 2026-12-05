@@ -121,6 +121,11 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         let config = (try? JSONSerialization.jsonObject(with: Data(configJSON.utf8))) as? [String: Any]
         let servers = (config?["dnsServers"] as? [String]) ?? ["1.1.1.1", "1.0.0.1"]
         let url = config?["dnsURL"] as? String
+        if config?["routing"] is [String: Any] {
+            let dns = NEDNSSettings(servers: servers)
+            dns.matchDomains = [""]
+            return dns
+        }
         if let url, let serverURL = URL(string: url), !url.isEmpty {
             let doh = NEDNSOverHTTPSSettings(servers: servers)
             doh.serverURL = serverURL
@@ -143,7 +148,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         let parts = cidr.split(separator: "/")
         guard parts.count == 2, let prefix = Int(parts[1]) else { return nil }
         let ipv6 = NEIPv6Settings(addresses: [String(parts[0])], networkPrefixLengths: [NSNumber(value: prefix)])
-        ipv6.includedRoutes = [NEIPv6Route.default()]
+        ipv6.includedRoutes = (config?["ipv6Routes"] as? [String]).map(parseIPv6ExcludedRoutes)
+            ?? [NEIPv6Route.default()]
         ipv6.excludedRoutes = parseIPv6ExcludedRoutes(excluded)
         return ipv6
     }
@@ -198,13 +204,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         self.tunnelHandle = handle
         NetunnelLog("INFO", "NE: packet tunnel started")
 
-        // Сетевые настройки тоннеля. killswitch под NE (см.
-        // docs/ARCHITECTURE.md, Фаза 4) — это includedRoutes=[default]
-        // ниже, не includeAllNetworks (тот специально убран — подтверждено
-        // вживую, что он блокирует и собственный трафик тоннеля до того,
-        // как тоннель поднялся, см. ARCHITECTURE.md). Весь трафик идёт
-        // через тоннель по умолчанию, без отдельного pf-ruleset, который
-        // был нужен в удалённом sidecar-пути.
+        // Для выборочного профиля область VPN задаётся includedRoutes.
+        // Остальные профили используют прежние системные маршруты.
         // inet4Addr приходит как CIDR ("100.100.100.101/30", формат
         // config_gen.rs::generate_provider_config_json) — NEIPv4Settings/
         // tunnelRemoteAddress ждут чистый адрес без префикса, без этого
@@ -223,22 +224,17 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // конфига (wg-easy выдаёт /24)
         let prefix = inet4CIDR.split(separator: "/").last.flatMap { Int($0) } ?? 30
         settings.ipv4Settings = NEIPv4Settings(addresses: [inet4], subnetMasks: [Self.subnetMask(prefix: prefix)])
-        settings.ipv4Settings?.includedRoutes = [NEIPv4Route.default()]
-        // ipv4Exclude/ipv6Exclude — Rust считает их заранее
-        // (config_gen::generate_excluded_routes: приватные диапазоны +
-        // IP самого VPN-сервера + RU-geoip, если включён bypass) и
-        // присылает сюда в providerConfiguration (manager.rs::
-        // build_provider_configuration) — раньше эти поля долетали, но
-        // Swift их не читал вообще (TODO годами висел нерешённым).
-        // Без exclude для server-IP был риск routing loop (правда, NE
-        // обычно сам не заворачивает трафик СВОЕГО же процесса в
-        // собственный тоннель — но явная исключённость надёжнее, чем
-        // рассчитывать на это поведение неявно).
+        let routes = (try? JSONSerialization.jsonObject(with: Data(configJSON.utf8))) as? [String: Any]
+        let includedV4 = routes?["ipv4Routes"] as? [String]
+        settings.ipv4Settings?.includedRoutes = includedV4.map(parseIPv4ExcludedRoutes)
+            ?? [NEIPv4Route.default()]
+        // Для профилей с маршрутом по умолчанию используем исключения Rust,
+        // включая адрес самого VPN-сервера.
         let ipv4Exclude = (providerConfig["ipv4Exclude"] as? [String]) ?? []
-        settings.ipv4Settings?.excludedRoutes = parseIPv4ExcludedRoutes(ipv4Exclude)
+        settings.ipv4Settings?.excludedRoutes = includedV4 == nil ? parseIPv4ExcludedRoutes(ipv4Exclude) : []
         settings.ipv6Settings = Self.makeIPv6Settings(
             configJSON: configJSON,
-            excluded: (providerConfig["ipv6Exclude"] as? [String]) ?? []
+            excluded: includedV4 == nil ? ((providerConfig["ipv6Exclude"] as? [String]) ?? []) : []
         )
         settings.mtu = (providerConfig["mtu"] as? NSNumber) ?? 1500
         // excludeLocalNetworks/excludeAPNs/excludeCellularServices —
@@ -249,14 +245,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // старте тоннеля — проверено вживую (компилятор: "has no
         // member", не "недоступно до версии X" — это были не gating
         // по версии, а просто неправильный объект).
-        // Без dnsSettings DNS-запросы продолжают идти на оригинальный
-        // (обычно приватный, типа 192.168.x.x) резолвер системы — он
-        // недостижим через тоннель, и резолвинг по имени просто не
-        // работает (проверено вживую: curl по IP — успех, curl по имени
-        // — "Could not resolve host", при реально поднятом и рабочем
-        // тоннеле). Публичные DNS реально резолвятся через тот же
-        // udpForwarderHandler (netunnel/handler.go) — для стека порт 53
-        // ничем не отличается от любого другого UDP-трафика.
+        // В выборочном профиле системный DNS направлен на резолвер Go.
         settings.dnsSettings = Self.makeDNSSettings(configJSON: configJSON)
 
         self.setTunnelNetworkSettings(settings) { [weak self] error in

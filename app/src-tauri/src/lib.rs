@@ -1,7 +1,6 @@
 mod app_update;
 mod app_protector;
 mod allowed_rules;
-mod bypass;
 mod commands;
 mod config_gen;
 mod engine;
@@ -11,6 +10,7 @@ mod network_detector;
 pub mod network_watcher;
 #[cfg(target_os = "ios")]
 mod mac_window;
+#[cfg(target_os = "linux")]
 mod resources;
 mod settings;
 mod subscription_cache;
@@ -40,6 +40,14 @@ pub fn show_main_window_helper(app: &tauri::AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
+    // iPhone, iPad и Mac используют одну iOS-сборку. WebKit может отдавать
+    // настольный User-Agent на iPad, поэтому сообщаем платформу до старта UI.
+    #[cfg(target_os = "ios")]
+    let builder = builder.append_invoke_initialization_script(if mac_window::is_ios_app_on_mac() {
+        "\nwindow.__VROX_APPLE_RUNTIME__ = 'macos';"
+    } else {
+        "\nwindow.__VROX_APPLE_RUNTIME__ = 'ios';"
+    });
     // single-instance — desktop-only концепция (на mobile несколько
     // копий приложения и не может быть запущено одновременно ОС), сам
     // tauri-plugin-single-instance не экспортирует `init` под mobile.
@@ -81,8 +89,6 @@ pub fn run() {
             subscription_cache::fetch_subscription,
             subscription_cache::get_cached_subscriptions,
             subscription_cache::forget_subscription,
-            commands::update_geoip,
-            commands::update_geosite,
             commands::get_settings,
             commands::set_setting,
             commands::ping_servers,
@@ -114,18 +120,6 @@ pub fn run() {
             // iOS-сборка на Mac: окно можно сузить до ширины iPhone
             #[cfg(target_os = "ios")]
             mac_window::allow_narrow_window();
-            // polkit-правило ставится при apt install (postinst.sh) — на
-            // свежей установке это no-op без pkexec. Нужно ДО startup-
-            // уборки ниже, иначе на апгрейде без переустановки она сама
-            // спросит пароль раньше первого connect
-            let _ = engine::ensure_polkit_rule(app.handle());
-            // на случай, если предыдущий запуск приложения был убит/
-            // крашнулся во время активного соединения или kill switch —
-            // подчищаем осиротевший процесс vroxcore, TUN-интерфейс и
-            // policy-drop nftables-таблицу, иначе пользователь рискует
-            // остаться без сети до ручного вмешательства
-            engine::cleanup_orphans(app.handle());
-            engine::disable_killswitch(app.handle());
             tray::build_tray(app.handle())?;
             #[cfg(desktop)]
             crate::network_watcher::start_network_watcher(app.handle().clone());
@@ -179,7 +173,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app_handle, _event| {
-            #[cfg(desktop)]
+            #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {
                 show_main_window_helper(_app_handle);
             }

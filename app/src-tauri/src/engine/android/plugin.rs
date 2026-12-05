@@ -27,6 +27,8 @@ pub struct StartArgs {
     /// IPv6 приложений мимо VPN. У WireGuard `None` — там IPv4, как на iOS.
     pub inet6_addr: Option<String>,
     pub mtu: u32,
+    pub ipv4_routes: Option<Vec<String>>,
+    pub ipv6_routes: Option<Vec<String>>,
     /// Маршруты мимо тоннеля — `VpnService.Builder.excludeRoute` (API 33+).
     pub ipv4_exclude: Vec<String>,
     pub ipv6_exclude: Vec<String>,

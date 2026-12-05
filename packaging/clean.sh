@@ -15,6 +15,9 @@ rm -rf "$ROOT_DIR"/app/src-tauri/gen/android/.gradle
 rm -rf "$ROOT_DIR"/app/src-tauri/gen/android/build
 rm -rf "$ROOT_DIR"/app/src-tauri/gen/apple/build
 rm -rf "$ROOT_DIR"/app/src-tauri/gen/apple/Externals
+rm -rf "$ROOT_DIR"/ios/Frameworks/GoNetunnel.xcframework
+rm -f "$ROOT_DIR"/ios/Frameworks/.netunnel.key
+rm -f "$ROOT_DIR"/app/src-tauri/gen/android/app/libs/{netunnel.aar,netunnel-sources.jar,.netunnel.key}
 
 # 3. Packaging build artifacts
 rm -rf "$ROOT_DIR"/packaging/vroxgw/build

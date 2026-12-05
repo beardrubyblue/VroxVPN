@@ -48,7 +48,8 @@ VERSIONED_FILES=(
 
 # Монотонный build-номер без ручного счётчика — тот же приём, что в
 # build-testflight.sh. Tauri допишет его к версии: 4.0.0 → 4.0.0.<N>.
-BUILD_NUMBER="$(git -C "$REPO_ROOT" rev-list --count HEAD)"
+BUILD_NUMBER="${VROX_BUILD_NUMBER:-$(git -C "$REPO_ROOT" rev-list --count HEAD)}"
+[[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "Некорректный номер сборки" >&2; exit 1; }
 echo "→ build-номер: $BUILD_NUMBER"
 
 BACKUP_DIR="$(mktemp -d)"
@@ -63,16 +64,13 @@ for file in "${VERSIONED_FILES[@]}"; do
 done
 trap restore_versioned_files EXIT
 
-echo "==> [1/4] Go-фреймворк (GoNetunnel.xcframework, слайс ios)"
-"$SCRIPT_DIR/build-go-framework.sh"
-
 rm -rf "$ARCHIVE_PATH" "$EXPORT_PATH"
 
-echo "==> [2/4] Archive (tauri ios build, Release — Apple Distribution)"
+echo "==> [1/3] Go-фреймворк и Archive (tauri ios build, Release — Apple Distribution)"
 (cd "$APP_DIR" && APPLE_DEVELOPMENT_TEAM="$TEAM_ID" \
-    pnpm tauri ios build --archive-only --build-number "$BUILD_NUMBER")
+    pnpm tauri ios build --archive-only --ci --target aarch64 --build-number "$BUILD_NUMBER")
 
-echo "==> [3/4] Export (.ipa, Manual-подпись)"
+echo "==> [2/3] Export (.ipa, Manual-подпись)"
 xcodebuild -exportArchive \
     -archivePath "$ARCHIVE_PATH" \
     -exportPath "$EXPORT_PATH" \
@@ -102,7 +100,7 @@ echo ""
 echo "==> Очистка промежуточных архивов..."
 rm -rf "$ARCHIVE_PATH"
 
-echo "==> [4/4] Загрузка в App Store Connect:"
+echo "==> [3/3] Загрузка в App Store Connect:"
 echo "  xcrun altool --upload-app -f \"$IPA_PATH\" -t ios \\"
 echo "    -u <Apple ID email> -p <app-specific-password>"
 echo ""

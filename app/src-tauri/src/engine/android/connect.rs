@@ -10,9 +10,8 @@ use vrox_core::subscription::Server;
 pub async fn spawn_client(
     app: &AppHandle,
     server: &Server,
-    ru_bypass: bool,
 ) -> Result<(ConnectionHandle, String), String> {
-    let mut excluded = config_gen::generate_excluded_routes(app, server, ru_bypass)?;
+    let mut excluded = config_gen::generate_excluded_routes(server);
     if let Some(profile) = &server.wireguard {
         crate::wireguard::provider::keep_tunnel_subnet(&mut excluded, profile);
     }
@@ -32,9 +31,11 @@ pub async fn spawn_client(
     // корпоративная сеть Texstor — только на её узле (config_gen/corp.rs):
     // обычный DNS на 10.8.0.53, DoH VpnService не умеет; пустой список —
     // DNS по умолчанию из VroxVpnService
-    let mut dns_servers = Vec::new();
+    let mut dns_servers = config["dnsServers"].as_array().into_iter()
+        .flatten().filter_map(|value| value.as_str().map(str::to_owned)).collect::<Vec<_>>();
     if config_gen::corp::is_corp_node(server) {
         config_gen::keep_in_tunnel(&mut excluded, &config_gen::corp::CORP_SUBNETS);
+        dns_servers.clear();
         dns_servers.push(config_gen::corp::CORP_DNS_SERVER.to_string());
     }
 
@@ -43,6 +44,8 @@ pub async fn spawn_client(
         inet6_addr: config["inet6Addr"].as_str().map(String::from),
         mtu: config["mtu"].as_u64().unwrap_or(1500) as u32,
         config_json: config.to_string(),
+        ipv4_routes: serde_json::from_value(config["ipv4Routes"].clone()).map_err(|error| error.to_string())?,
+        ipv6_routes: serde_json::from_value(config["ipv6Routes"].clone()).map_err(|error| error.to_string())?,
         ipv4_exclude: excluded.ipv4,
         ipv6_exclude: excluded.ipv6,
         dns_servers,

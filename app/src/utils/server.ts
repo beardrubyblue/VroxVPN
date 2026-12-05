@@ -57,10 +57,11 @@ export function getServerKey(server: Server): string {
 /**
  * Человекочитаемое имя для трея с уточнением протокола при дубликатах.
  */
-export function getServerDisplayName(server: Server, allServers: Server[]): string {
-  const duplicates = allServers.filter((s) => s.name === server.name);
-  if (duplicates.length > 1) {
-    return `${server.name} (${protocolLabel(server)})`;
-  }
-  return server.name;
+export function listServerDisplayNames(servers: Server[]) {
+  const counts = new Map<string, number>();
+  for (const server of servers) counts.set(server.name, (counts.get(server.name) ?? 0) + 1);
+  const nameOf = (server: Server) => (counts.get(server.name) ?? 0) > 1
+    ? `${server.name} (${protocolLabel(server)})`
+    : server.name;
+  return { names: servers.map(nameOf), nameOf };
 }

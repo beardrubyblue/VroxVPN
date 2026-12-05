@@ -31,9 +31,7 @@ fn defaults() -> Map<String, Value> {
     let Value::Object(map) = json!({
         "subscription_url": "",
         "last_selected_server": "",
-        "ru_bypass_enabled": false,
         "kill_switch_enabled": false,
-        "dpi_desync_enabled": true,
     }) else {
         unreachable!()
     };
@@ -45,7 +43,9 @@ pub fn load(app: &AppHandle) -> Map<String, Value> {
     if let Ok(content) = fs::read_to_string(settings_path(app)) {
         if let Ok(Value::Object(data)) = serde_json::from_str::<Value>(&content) {
             for (k, v) in data {
-                merged.insert(k, v);
+                if k != "dpi_desync_enabled" {
+                    merged.insert(k, v);
+                }
             }
         }
     }
@@ -59,6 +59,9 @@ pub fn save(app: &AppHandle, data: &Map<String, Value>) -> Result<(), String> {
 }
 
 pub fn set(app: &AppHandle, key: &str, value: Value) -> Result<(), String> {
+    if key == "dpi_desync_enabled" {
+        return Ok(());
+    }
     let mut data = load(app);
     data.insert(key.to_string(), value);
     save(app, &data)

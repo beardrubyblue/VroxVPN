@@ -11,16 +11,16 @@ import (
 
 func TestRouterCIDRMatching(t *testing.T) {
 	cidrs := []string{
-		"77.88.0.0/18",     // Yandex
-		"2a02:6b8::/32",     // Yandex IPv6
-		"194.54.14.0/24",    // Sberbank
+		"77.88.0.0/18",   // Yandex
+		"2a02:6b8::/32",  // Yandex IPv6
+		"194.54.14.0/24", // Sberbank
 	}
 	domains := []string{
 		"kinopoisk.ru",
 		"yandex.ru",
 	}
 
-	r := newRURouter(cidrs, domains, false, nil)
+	r := newRURouter(cidrs, domains)
 	if r == nil {
 		t.Fatal("expected router to be non-nil")
 	}
@@ -52,7 +52,7 @@ func TestRouterCIDRMatching(t *testing.T) {
 
 func TestRouterDNSObservation(t *testing.T) {
 	domains := []string{"kinopoisk.ru", "sberbank.ru"}
-	r := newRURouter(nil, domains, false, nil)
+	r := newRURouter(nil, domains)
 
 	testIP := "198.51.100.42" // Произвольный внешний IP CDN
 	addr := netip.MustParseAddr(testIP)
@@ -86,7 +86,7 @@ func TestRouterDNSObservation(t *testing.T) {
 
 func TestDomainMatching(t *testing.T) {
 	domains := []string{"yandex.ru", "sber.ru"}
-	r := newRURouter(nil, domains, false, nil)
+	r := newRURouter(nil, domains)
 
 	if !r.domains.matchesDomain("yandex.ru") {
 		t.Error("expected yandex.ru to match")
@@ -107,7 +107,7 @@ func TestDomainMatching(t *testing.T) {
 
 func TestRouterDNSCachePruning(t *testing.T) {
 	domains := []string{"example.ru"}
-	r := newRURouter(nil, domains, false, nil)
+	r := newRURouter(nil, domains)
 
 	// Добавляем 1050 фиктивных IP в кэш
 	r.domains.mu.Lock()
@@ -146,57 +146,3 @@ func TestRouterDNSCachePruning(t *testing.T) {
 		t.Errorf("expected pruned cache to be <= 500 entries, got %d", cacheLen)
 	}
 }
-
-func TestRouterDpiDesyncEnablesTargetDomains(t *testing.T) {
-	r := newRURouter(nil, nil, true, []string{"mycustomsite.org"})
-	if !r.isDesyncEnabled() {
-		t.Fatal("expected isDesyncEnabled to be true")
-	}
-	if !r.domains.matchesDomain("gateway.discord.gg") {
-		t.Error("expected discord.gg to match")
-	}
-	if !r.domains.matchesDomain("sub.mycustomsite.org") {
-		t.Error("expected mycustomsite.org to match")
-	}
-	if r.domains.matchesDomain("anthropic.com") {
-		t.Error("expected anthropic.com to NOT match")
-	}
-}
-
-func TestRouterMarkDirectIP(t *testing.T) {
-	r := newRURouter(nil, nil, true, nil)
-	addr := netip.MustParseAddr("162.158.5.10")
-	if r.isDirect(addr) {
-		t.Errorf("expected %s to NOT be direct before marking", addr)
-	}
-
-	if !r.isDirectDomain("gateway.discord.gg") {
-		t.Error("expected discord.gg domain to be direct")
-	}
-
-	r.markDirectIP("162.158.5.10", 300)
-	if !r.isDirect(addr) {
-		t.Errorf("expected %s to be direct after markDirectIP", addr)
-	}
-}
-
-func TestRouterDesyncCandidateIP(t *testing.T) {
-	r := newRURouter(nil, nil, true, nil)
-
-	discordIP := netip.MustParseAddr("162.158.5.10")
-	if !r.isDesyncCandidate(discordIP) {
-		t.Errorf("expected %s to be desync candidate", discordIP)
-	}
-
-	nonCandidate := netip.MustParseAddr("93.184.216.34")
-	if r.isDesyncCandidate(nonCandidate) {
-		t.Errorf("expected %s to NOT be desync candidate", nonCandidate)
-	}
-
-	// Когда desync выключен — не кандидат
-	rDisabled := newRURouter([]string{"77.88.0.0/18"}, nil, false, nil)
-	if rDisabled.isDesyncCandidate(discordIP) {
-		t.Errorf("expected %s to NOT be candidate when desync is disabled", discordIP)
-	}
-}
-

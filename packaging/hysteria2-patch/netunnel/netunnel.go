@@ -55,6 +55,7 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
 
 	"github.com/apernet/hysteria/app/v2/internal/utils"
+	"github.com/apernet/hysteria/app/v2/vroxroute"
 	"github.com/apernet/hysteria/core/v2/client"
 	"github.com/apernet/hysteria/extras/v2/obfs"
 )
@@ -125,16 +126,13 @@ type Config struct {
 	MemoryConstrained bool `json:"memoryConstrained"`
 	// HistoryPath — файл истории трафика по дням в App Group (history.go);
 	// выставляет Swift. Пусто — история не пишется.
-	HistoryPath string `json:"historyPath,omitempty"`
+	HistoryPath string          `json:"historyPath,omitempty"`
+	Routing     *routing.Config `json:"routing,omitempty"`
 
 	// RUCIDRs и RUDomains — списки российских сетей и доменов для In-Tunnel
 	// Smart Routing (обход VPN внутри Go-движка).
 	RUCIDRs   []string `json:"ruCIDRs,omitempty"`
 	RUDomains []string `json:"ruDomains,omitempty"`
-
-	// DpiDesync включает локальную десинхронизацию DPI (ByeDPI split-at-SNI).
-	DpiDesync     bool     `json:"dpiDesync,omitempty"`
-	DesyncDomains []string `json:"desyncDomains,omitempty"`
 }
 
 type ObfsConfig struct {
@@ -168,6 +166,8 @@ type TunnelHandle struct {
 	stack    *stack.Stack
 	hyConfig *client.Config // для периодического реконнекта
 	router   *ruRouter
+	routing  *routing.Policy
+	resolver *routing.Resolver
 
 	obfsType     string // для пересоздания ConnFactory при реконнекте
 	obfsPassword string
@@ -546,6 +546,15 @@ func StartMasque(configJSON string) (*TunnelHandle, error) {
 }
 
 func startGenericTunnel(cfg *Config, outboundClient client.Client, hyConfig *client.Config) (*TunnelHandle, error) {
+	var policy *routing.Policy
+	if cfg.Routing != nil {
+		var err error
+		policy, err = routing.New(*cfg.Routing)
+		if err != nil {
+			_ = outboundClient.Close()
+			return nil, fmt.Errorf("netunnel: routing: %w", err)
+		}
+	}
 	inet4Addr := cfg.Inet4Addr
 	if inet4Addr == "" {
 		inet4Addr = "100.100.100.101/30"
@@ -626,9 +635,18 @@ func startGenericTunnel(cfg *Config, outboundClient client.Client, hyConfig *cli
 		obfsType:          cfg.Obfs.Type,
 		obfsPassword:      cfg.Obfs.Salamander.Password,
 		client:            outboundClient,
-		router:            newRURouter(cfg.RUCIDRs, cfg.RUDomains, cfg.DpiDesync, cfg.DesyncDomains),
+		routing:           policy,
 		stopMemoryReclaim: make(chan struct{}),
 		stopHistory:       make(chan struct{}),
+	}
+	if policy == nil {
+		handle.router = newRURouter(cfg.RUCIDRs, cfg.RUDomains)
+	} else {
+		handle.resolver = routing.NewResolver(policy, func(address string) (net.Conn, error) {
+			conn, err := handle.getClient().TCP(address)
+			handle.noteDialResult(err == nil)
+			return conn, err
+		})
 	}
 	if cfg.HistoryPath != "" {
 		handle.history = &historyRecorder{path: cfg.HistoryPath}
@@ -637,7 +655,7 @@ func startGenericTunnel(cfg *Config, outboundClient client.Client, hyConfig *cli
 
 	tcpForwarder := tcp.NewForwarder(netStack, 0, 1024, tcpForwarderHandler(handle))
 	netStack.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
-	udpForwarder := udp.NewForwarder(netStack, udpForwarderHandler(handle))
+	udpForwarder := udp.NewForwarder(netStack, udpForwarderHandler(handle, cfg.MemoryConstrained))
 	netStack.SetTransportProtocolHandler(udp.ProtocolNumber, udpForwarder.HandlePacket)
 
 	if cfg.MemoryConstrained {
@@ -773,6 +791,9 @@ func (h *TunnelHandle) Stop() error {
 	close(h.stopHistory)
 	h.FlushHistory()
 	close(h.stopMemoryReclaim)
+	if h.resolver != nil {
+		h.resolver.Close()
+	}
 	h.stack.Close()
 	_ = h.vtun.Close()
 	h.clientMu.RLock()

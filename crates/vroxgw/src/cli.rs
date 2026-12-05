@@ -13,6 +13,7 @@ vroxgw — шлюз vrox.vpn (hysteria2) для локальной сети
   vroxgw status          состояние тоннеля
   vroxgw nodes           узлы из подписки
   vroxgw switch <имя>    закрепить узел (auto — снова по пингу)
+  vroxgw xray-rules <тег> правила Xray для текущего списка
   vroxgw run             запуск демона (это делает systemd)
 
 Конфиг: /etc/vroxgw/config.toml, лог: journalctl -u vroxgw";
@@ -75,5 +76,15 @@ pub fn switch(name: Option<&str>) -> Result<(), String> {
         return Err("systemctl restart vroxgw не удался (нужен root)".into());
     }
     println!("Узел: {name}, сервис перезапущен");
+    Ok(())
+}
+
+pub fn xray_rules(inbound: Option<&str>) -> Result<(), String> {
+    let inbound = inbound.filter(|tag| !tag.trim().is_empty())
+        .ok_or("укажите входящий тег Xray")?;
+    let policy = crate::settings::Config::load()?.routing;
+    let rules = serde_json::to_string_pretty(&policy.xray_rules(inbound))
+        .map_err(|error| error.to_string())?;
+    println!("{rules}");
     Ok(())
 }

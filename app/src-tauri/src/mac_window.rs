@@ -14,13 +14,17 @@ use objc2_ui_kit::{UIApplication, UIWindowScene};
 const MIN_WINDOW_WIDTH: f64 = 360.0;
 const MIN_WINDOW_HEIGHT: f64 = 640.0;
 
+pub(crate) fn is_ios_app_on_mac() -> bool {
+    NSProcessInfo::processInfo().isiOSAppOnMac()
+}
+
 /// Вызывать на главном потоке после появления окна (setup Tauri: tao к
 /// этому моменту уже подключил сцену).
 pub fn allow_narrow_window() {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    if !NSProcessInfo::processInfo().isiOSAppOnMac() {
+    if !is_ios_app_on_mac() {
         return;
     }
     for scene in UIApplication::sharedApplication(mtm).connectedScenes().iter() {

@@ -1,67 +1,51 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { SecurityAuditReport, IpConsensusResult } from "@/types";
+import { supportsSecurityAudit } from "@/utils/platform";
 
-export function useSecurityAudit(connected: boolean, expectedCountry?: string) {
+export function useSecurityAudit(active: boolean, connected: boolean, expectedCountry?: string) {
   const [report, setReport] = useState<SecurityAuditReport | null>(null);
   const [loading, setLoading] = useState(false);
+  const revision = useRef(0);
 
   const runAudit = useCallback(
     async (countryOverride?: string) => {
+      if (!supportsSecurityAudit) return;
+      const request = ++revision.current;
       setLoading(true);
       try {
         const res = await invoke<SecurityAuditReport>("get_security_audit_report", {
           expectedCountry: countryOverride ?? expectedCountry ?? null,
         });
-        setReport(res);
+        if (request === revision.current) setReport(res);
         return res;
       } catch (err) {
         console.error("Failed to run security audit:", err);
       } finally {
-        setLoading(false);
+        if (request === revision.current) setLoading(false);
       }
     },
     [expectedCountry],
   );
 
   useEffect(() => {
+    if (!active || !supportsSecurityAudit) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    runAudit();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected]);
+    void runAudit();
+  }, [active, connected, runAudit]);
 
   useEffect(() => {
-    let unlistenReport: (() => void) | undefined;
-    let unlistenIp: (() => void) | undefined;
-
-    (async () => {
-      unlistenReport = await listen<SecurityAuditReport>(
-        "security-audit-report-updated",
-        (event) => {
-          setReport(event.payload);
-        },
-      );
-
-      unlistenIp = await listen<IpConsensusResult>(
-        "security-ip-updated",
-        (event) => {
-          setReport((prev) => {
-            if (!prev) return null;
-            return {
-              ...prev,
-              ipv4: event.payload,
-            };
-          });
-        },
-      );
-    })();
+    if (!active || !supportsSecurityAudit) return;
+    const unlistenIp = listen<IpConsensusResult>(
+      "security-ip-updated",
+      ({ payload }) => setReport((previous) => previous ? { ...previous, ipv4: payload } : null),
+    );
 
     return () => {
-      unlistenReport?.();
-      unlistenIp?.();
+      void unlistenIp.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, []);
+  }, [active]);
 
   return { report, loading, runAudit };
 }

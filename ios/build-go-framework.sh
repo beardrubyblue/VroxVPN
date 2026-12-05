@@ -1,38 +1,44 @@
 #!/bin/bash
-# Собирает GoNetunnel.xcframework из packaging/hysteria2-patch/netunnel/ —
-# нужно прогнать перед первым открытием Xcode-проекта (и после любых
-# изменений в netunnel/*.go). Результат НЕ коммитится (build-артефакт,
-# см. .gitignore) — пересобирается на любой машине с Go+gomobile+Xcode.
+# Один Go-фреймворк для iPhone, iPad и запуска iOS-приложения на Apple Silicon.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-OUT_DIR="$SCRIPT_DIR/Frameworks"
-
-mkdir -p "$OUT_DIR"
-
-# build.sh самого hysteria2-форка уже умеет копировать netunnel/*.go в
-# app/netunnel/ — переиспользуем тот же клон, чтобы не дублировать логику
-# патча/cp здесь. --skip-cli — нам не нужны linux/darwin CLI-бинарники
-# этого скрипта (это отдельный sidecar-артефакт для Linux-сборки), только
-# подготовленное дерево для gomobile bind ниже — раньше это съедало
-# время на сборку 4 ненужных тут бинарников при каждом запуске.
-"$REPO_ROOT/packaging/hysteria2-patch/build.sh" --skip-cli
-
-cd "$REPO_ROOT/packaging/hysteria2-patch/build/hysteria/app"
-go get -tool golang.org/x/mobile/cmd/gobind
-
-# Только iOS: нативная macOS-сборка убрана — на Mac ставится iOS-сборка
-# из TestFlight (Apple Silicon), ей нужен только ios-слайс.
-#
-# -iosversion — тот же deploymentTarget, что в app/src-tauri/gen/apple/
-# project.yml. Без явной минимальной версии gomobile подставляет свою
-# (для macOS — вообще версию машины сборки: на macOS 27 линкер выдавал
-# «object file was built for newer version»), поэтому задаём явно.
+source "$SCRIPT_DIR/../packaging/hysteria2-patch/prepare.sh"
+OUT_DIR="${VROX_IOS_FRAMEWORK_DIR:-$SCRIPT_DIR/Frameworks}"
 IOS_MIN_VERSION="16.4"
+# Слайс симулятора нужен только при явной локальной сборке под симулятор.
+TARGET="${VROX_IOS_GO_TARGET:-ios/arm64}"
+mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
-rm -rf "$OUT_DIR/GoNetunnel.xcframework"
-gomobile bind -target ios -iosversion "$IOS_MIN_VERSION" \
-    -o "$OUT_DIR/GoNetunnel.xcframework" ./netunnel
+build_framework() {
+    local key stage
+    key="$(
+        {
+            printf '%s\n' "$SOURCE_KEY" "$TARGET" "$IOS_MIN_VERSION"
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-path
+            hash_files "$SCRIPT_DIR/build-go-framework.sh" "$(command -v gomobile)" "$(command -v gobind)"
+        } | hash_stream
+    )"
+    if [[ -s "$OUT_DIR/GoNetunnel.xcframework/Info.plist" ]] &&
+        cache_matches "$OUT_DIR/.netunnel.key" "$key"; then
+        echo "✓ iOS: готовый GoNetunnel.xcframework"
+        return
+    fi
 
-echo "✓ $OUT_DIR/GoNetunnel.xcframework собран"
+    ensure_sources
+    stage="$(mktemp -d "$OUT_DIR/.framework.XXXXXX")"
+    if ! (cd "$SOURCE_DIR/app" && gomobile bind -target "$TARGET" -iosversion "$IOS_MIN_VERSION" \
+        -o "$stage/GoNetunnel.xcframework" ./netunnel); then
+        rm -rf "$stage"
+        return 1
+    fi
+    rm -rf "$OUT_DIR/GoNetunnel.xcframework"
+    mv "$stage/GoNetunnel.xcframework" "$OUT_DIR/"
+    rmdir "$stage"
+    printf '%s\n' "$key" > "$OUT_DIR/.netunnel.key"
+    echo "✓ $OUT_DIR/GoNetunnel.xcframework"
+}
+
+with_build_lock "$OUT_DIR/.netunnel.lock" build_framework

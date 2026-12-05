@@ -4,23 +4,17 @@
 //! (JSON, excludedRoutes) решает приложение.
 
 mod yaml;
+mod routing;
 
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 
 use crate::subscription::Server;
 
-pub use yaml::generate_yaml;
+pub use yaml::{generate_yaml, TunRouting};
+pub use routing::{RoutingPolicy, ROUTING_DNS, ROUTING_DNS_V4};
 
 /// Имя TUN-интерфейса hysteria2 — его же ждут nftables-правила шлюза.
 pub const TUN_NAME: &str = "tun-vroxory";
-
-/// Списки RU-обхода (`bypass::load_*`), уже прочитанные с диска.
-#[derive(Default)]
-pub struct RuBypass {
-    pub ipv4: Vec<String>,
-    pub ipv6: Vec<String>,
-    pub domains: Vec<String>,
-}
 
 /// Приватные диапазоны и IP самого сервера — то, что не идёт в тоннель
 /// никогда, независимо от RU-обхода. Для шлюза это ещё и его LAN: ответы

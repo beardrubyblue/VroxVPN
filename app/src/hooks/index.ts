@@ -4,7 +4,6 @@ export { useSubscriptions, useAddSubscription, useSubscriptionActions, type TSub
 export { useConnection } from "./useConnection";
 export { useTrafficStats } from "./useTrafficStats";
 export { useAppUpdate } from "./useAppUpdate";
-export { useGeoUpdates } from "./useGeoUpdates";
 export { useSettings } from "./useSettings";
 export { useAppBootstrap } from "./useAppBootstrap";
 export { useManualServers, useServerForm, useManualActions } from "./manual";

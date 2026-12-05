@@ -12,7 +12,9 @@ class StartArgs {
   // только hysteria2: с ним весь IPv6 тоже в тоннеле (иначе утечка мимо VPN)
   var inet6Addr: String? = null
   var mtu: Int = 1500
-  // маршруты мимо тоннеля: сервер, локальные сети, RU-обход
+  var ipv4Routes: List<String>? = null
+  var ipv6Routes: List<String>? = null
+  // Исключения для полных туннельных профилей
   var ipv4Exclude: List<String> = emptyList()
   var ipv6Exclude: List<String> = emptyList()
   // DNS тоннеля; пустой — DNS_SERVERS из VroxVpnService (свой — только у

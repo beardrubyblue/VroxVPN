@@ -1,0 +1,205 @@
+diff --git a/app/cmd/client.go b/app/cmd/client.go
+--- a/app/cmd/client.go
++++ b/app/cmd/client.go
+@@ -37,6 +37,7 @@
+ 	"github.com/apernet/hysteria/app/v2/internal/tun"
+ 	"github.com/apernet/hysteria/app/v2/internal/url"
+ 	"github.com/apernet/hysteria/app/v2/internal/utils"
++	"github.com/apernet/hysteria/app/v2/vroxroute"
+ 	"github.com/apernet/hysteria/core/v2/client"
+ 	"github.com/apernet/hysteria/extras/v2/correctnet"
+ 	"github.com/apernet/hysteria/extras/v2/obfs"
+@@ -246,6 +247,8 @@
+ 	// домены, чей трафик идёт мимо тоннеля — IP определяется по DNS-ответам,
+ 	// проходящим через тот же TUN (см. app/internal/tun/directmatch.go)
+ 	DirectDomains []string `mapstructure:"directDomains"`
++	Routing *routing.Config `mapstructure:"routing"`
++	ConfigureDNS bool `mapstructure:"configureDNS"`
+ }
+ 
+ func (c *clientConfig) fillServerAddr(hyConfig *client.Config) error {
+@@ -1191,6 +1194,8 @@
+ 		Inet4Address:  []netip.Prefix{prefix4},
+ 		Inet6Address:  []netip.Prefix{prefix6},
+ 		DirectDomains: config.DirectDomains,
++		Routing: config.Routing,
++		ConfigureDNS: config.ConfigureDNS,
+ 	}
+ 	if config.Route != nil {
+ 		server.AutoRoute = true
+diff --git a/app/internal/tun/server.go b/app/internal/tun/server.go
+--- a/app/internal/tun/server.go
++++ b/app/internal/tun/server.go
+@@ -15,6 +15,7 @@
+ 	"go.uber.org/zap"
+ 
+ 	"github.com/apernet/hysteria/core/v2/client"
++	"github.com/apernet/hysteria/app/v2/vroxroute"
+ )
+ 
+ type Server struct {
+@@ -43,6 +44,8 @@
+ 	// домены, чей трафик должен идти мимо тоннеля — IP узнаём, подсматривая
+ 	// за DNS-ответами, проходящими через этот же TUN (см. directmatch.go)
+ 	DirectDomains []string
++	Routing *routing.Config
++	ConfigureDNS bool
+ }
+ 
+ type EventLogger interface {
+@@ -53,9 +56,25 @@
+ }
+ 
+ func (s *Server) Serve() error {
+-	if !isIPv6Supported() {
++	if s.Routing != nil && s.Routing.DomainRouteV6 == "" {
++		s.Inet6Address = nil
++	} else if !isIPv6Supported() {
+ 		s.Logger.Warn("tun-pre-check", zap.String("msg", "IPv6 is not supported or enabled on this system, TUN device is created without IPv6 support."))
+ 		s.Inet6Address = nil
++	}
++	handler := &tunHandler{Server: s}
++	if s.Routing != nil {
++		config := *s.Routing
++		if len(s.Inet6Address) == 0 {
++			config.DomainRouteV6 = ""
++		}
++		policy, err := routing.New(config)
++		if err != nil {
++			return fmt.Errorf("invalid routing config: %w", err)
++		}
++		handler.policy = policy
++		handler.resolver = routing.NewResolver(policy, s.HyClient.TCP)
++		defer handler.resolver.Close()
+ 	}
+ 	tunOpts := tun.Options{
+ 		Name:                     s.IfName,
+@@ -81,7 +100,7 @@
+ 	defer tunIf.Close()
+ 
+ 	var realIface string
+-	if len(s.DirectDomains) > 0 {
++	if s.Routing == nil && len(s.DirectDomains) > 0 {
+ 		realIface, err = defaultInterfaceName()
+ 		if err != nil {
+ 			s.Logger.Warn("direct domains: не нашёл реальный интерфейс, фича отключена", zap.Error(err))
+@@ -93,12 +112,13 @@
+ 		startDNSSniffer(matcher, s.Logger, realIface)
+ 	}
+ 
++	handler.matcher = matcher
+ 	tunStack, err := tun.NewSystem(tun.StackOptions{
+ 		Context:    context.Background(),
+ 		Tun:        tunIf,
+ 		TunOptions: tunOpts,
+ 		UDPTimeout: s.Timeout,
+-		Handler:    &tunHandler{s, matcher},
++		Handler:    handler,
+ 		Logger: &singLogger{
+ 			tag:       "tun-stack",
+ 			zapLogger: s.Logger,
+@@ -110,12 +130,21 @@
+ 		return fmt.Errorf("failed to create tun stack: %w", err)
+ 	}
+ 	defer tunStack.Close()
++	if s.ConfigureDNS && handler.policy != nil {
++		revert, err := configureRoutingDNS(s.IfName, handler.policy.DNSAddress.String())
++		if err != nil {
++			return fmt.Errorf("configuring selective DNS: %w", err)
++		}
++		defer revert()
++	}
+ 	return tunStack.(tun.StackRunner).Run()
+ }
+ 
+ type tunHandler struct {
+ 	*Server
+ 	matcher *directMatcher
++	policy *routing.Policy
++	resolver *routing.Resolver
+ }
+ 
+ var _ tun.Handler = (*tunHandler)(nil)
+@@ -123,6 +152,17 @@
+ func (t *tunHandler) NewConnection(ctx context.Context, conn net.Conn, m metadata.Metadata) error {
+ 	addr := m.Source.String()
+ 	reqAddr := m.Destination.String()
++	if t.policy != nil {
++		if t.isRoutingDNS(m.Destination) {
++			t.resolver.ServeConn(conn, true)
++			return nil
++		}
++		var allowed bool
++		reqAddr, allowed = t.policy.Target(m.Destination.Addr, fmt.Sprint(m.Destination.Port))
++		if !allowed {
++			return conn.Close()
++		}
++	}
+ 	if t.EventLogger != nil {
+ 		t.EventLogger.TCPRequest(addr, reqAddr)
+ 	}
+@@ -133,7 +173,7 @@
+ 		}
+ 	}()
+ 	var rc io.ReadWriteCloser
+-	if host, _, splitErr := net.SplitHostPort(reqAddr); splitErr == nil && t.matcher.isDirectIP(host) {
++	if host, _, splitErr := net.SplitHostPort(reqAddr); t.policy == nil && splitErr == nil && t.matcher.isDirectIP(host) {
+ 		if t.Logger != nil {
+ 			t.Logger.Info("TUN direct dial (bypass tunnel)", zap.String("reqAddr", reqAddr))
+ 		}
+@@ -178,6 +218,10 @@
+ // интерфейс. Поэтому domain->IP для directMatcher узнаём отдельным
+ // пассивным сниффером на реальном интерфейсе (см. dnssniff.go), не здесь.
+ func (t *tunHandler) NewPacketConnection(ctx context.Context, conn network.PacketConn, m metadata.Metadata) error {
++	if t.policy != nil {
++		defer conn.Close()
++		return t.serveSelectedPackets(ctx, conn)
++	}
+ 	addr := m.Source.String()
+ 	if t.EventLogger != nil {
+ 		t.EventLogger.UDPRequest(addr)
+diff --git a/app/cmd/client_test.yaml b/app/cmd/client_test.yaml
+--- a/app/cmd/client_test.yaml
++++ b/app/cmd/client_test.yaml
+@@ -109,6 +109,14 @@
+ 
+ tun:
+   name: "hytun"
++  directDomains: ["example.org"]
++  configureDNS: true
++  routing:
++    proxyDomains: ["youtube.com"]
++    proxyCidrs: ["149.154.160.0/20"]
++    dnsAddress: "100.100.100.105"
++    domainRouteV4: "198.18.0.0/15"
++    domainRouteV6: "2001:db8:5652:4f58::/96"
+   mtu: 1500
+   timeout: 1m
+   address:
+diff --git a/app/cmd/client_test.go b/app/cmd/client_test.go
+--- a/app/cmd/client_test.go
++++ b/app/cmd/client_test.go
+@@ -6,6 +6,7 @@
+ 	"testing"
+ 	"time"
+ 
++	"github.com/apernet/hysteria/app/v2/vroxroute"
+ 	"github.com/apernet/hysteria/core/v2/client"
+ 	"github.com/stretchr/testify/assert"
+ 
+@@ -133,6 +134,15 @@
+ 			Listen: "127.0.0.1:3500",
+ 		},
+ 		TUN: &tunConfig{
++            DirectDomains: []string{"example.org"},
++            ConfigureDNS: true,
++            Routing: &routing.Config{
++                ProxyDomains: []string{"youtube.com"},
++                ProxyCIDRs: []string{"149.154.160.0/20"},
++                DNSAddress: "100.100.100.105",
++                DomainRouteV4: "198.18.0.0/15",
++                DomainRouteV6: "2001:db8:5652:4f58::/96",
++            },
+ 			Name:    "hytun",
+ 			MTU:     1500,
+ 			Timeout: 60 * time.Second,

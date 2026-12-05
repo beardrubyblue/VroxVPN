@@ -1,8 +1,7 @@
 //! NAT для клиентов LAN — своя таблица nftables `ip vroxgw`, чужие
 //! правила (ufw, docker) не трогаем.
 //!
-//! Маскируем ВЕСЬ уходящий из LAN трафик, не только тот, что идёт в
-//! тоннель: мимо тоннеля (RU-обход) пакет клиента уходит обратно на
+//! Маскируем выходящий из LAN трафик. Прямой пакет уходит обратно на
 //! MikroTik, и без NAT ответ пришёл бы клиенту напрямую от роутера, минуя
 //! шлюз — асимметричный маршрут, на котором conntrack роутера помечает
 //! соединения invalid.
@@ -10,6 +9,7 @@
 use std::io::Write;
 use std::net::Ipv4Addr;
 use std::process::{Command, Stdio};
+use vrox_core::config_gen::{RoutingPolicy, ROUTING_DNS, TUN_NAME};
 
 const TABLE: &str = "vroxgw";
 
@@ -44,12 +44,30 @@ fn run_nft(ruleset: &str) -> Result<(), String> {
 
 /// Пересоздаёт таблицу целиком (`add` + `delete` — идемпотентно, даже
 /// если её ещё нет), чтобы перезапуск демона не плодил дубли правил.
-pub fn install(lan: &str) -> Result<(), String> {
+pub fn install(lan: &str, policy: &RoutingPolicy, killswitch: bool) -> Result<(), String> {
     validate_cidr(lan)?;
+    let (selected, _) = policy.routes(false);
+    for cidr in &selected {
+        validate_cidr(cidr)?;
+    }
+    let protected = selected.join(", ");
+    let guard = if killswitch {
+        format!("chain forward {{ type filter hook forward priority -10; policy accept;
+          ip saddr {lan} ip daddr {{ {protected} }} oifname != \"{TUN_NAME}\" drop
+        }}")
+    } else {
+        String::new()
+    };
     run_nft(&format!(
         "add table ip {TABLE}\n\
          delete table ip {TABLE}\n\
          table ip {TABLE} {{\n\
+           chain prerouting {{\n\
+             type nat hook prerouting priority dstnat; policy accept;\n\
+             ip saddr {lan} udp dport 53 dnat to {ROUTING_DNS}\n\
+             ip saddr {lan} tcp dport 53 dnat to {ROUTING_DNS}\n\
+           }}\n\
+           {guard}\n\
            chain postrouting {{\n\
              type nat hook postrouting priority srcnat; policy accept;\n\
              ip saddr {lan} ip daddr != {lan} masquerade\n\

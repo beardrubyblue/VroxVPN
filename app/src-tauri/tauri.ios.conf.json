@@ -1,4 +1,7 @@
 {
+  "build": {
+    "beforeBuildCommand": "bash ../ios/build-go-framework.sh && bash ../packaging/cache/frontend.sh"
+  },
   "bundle": {
     "externalBin": []
   }

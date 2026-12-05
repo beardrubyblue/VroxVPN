@@ -8,6 +8,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use types::SecurityAuditReport;
 
+pub(crate) fn is_available() -> bool {
+    #[cfg(target_os = "ios")]
+    {
+        crate::mac_window::is_ios_app_on_mac()
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        true
+    }
+}
+
+const UNAVAILABLE_ON_IOS: &str = "Security audit is unavailable on iPhone and iPad";
+
 pub async fn run_full_security_audit(
     client: &reqwest::Client,
     expected_country: Option<&str>,
@@ -127,6 +140,10 @@ pub async fn get_security_audit_report(
     app: AppHandle,
     expected_country: Option<String>,
 ) -> Result<SecurityAuditReport, String> {
+    if !is_available() {
+        return Err(UNAVAILABLE_ON_IOS.into());
+    }
+
     let client = reqwest::Client::new();
     let report = run_full_security_audit(&client, expected_country.as_deref()).await;
     let _ = app.emit("security-audit-report-updated", &report);
@@ -138,5 +155,9 @@ pub async fn refresh_tray_ip(
     app: AppHandle,
     connected: bool,
 ) -> Result<types::IpConsensusResult, String> {
+    if !is_available() {
+        return Err(UNAVAILABLE_ON_IOS.into());
+    }
+
     Ok(update_tray_indicator(&app, connected).await)
 }

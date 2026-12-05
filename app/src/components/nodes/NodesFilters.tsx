@@ -34,7 +34,7 @@ export function NodesFilters({
   });
 
   return (
-    <div className="nodes-head">
+    <div className="nodes-head nodes-filters">
       <label className="nodes-search">
         <span className="icon" aria-hidden="true">
           <Ic.globe s={16} />
@@ -46,7 +46,7 @@ export function NodesFilters({
           aria-label="Search nodes"
         />
       </label>
-      <div className="nodes-tabs" role="tablist">
+      <div className="nodes-tabs" role="tablist" aria-label="Filter nodes" data-no-swipe-back>
         {tabs.map(([id, label]) => (
           <button
             key={id}

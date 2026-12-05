@@ -6,10 +6,8 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::PathBuf;
 
 use tauri::AppHandle;
-use vrox_core::config_gen::generate_yaml;
+use vrox_core::config_gen::{generate_yaml, TunRouting};
 use vrox_core::subscription::Server;
-
-use crate::bypass;
 
 const CONFIG_DIR: &str = "/tmp/vroxory-vpn";
 
@@ -62,16 +60,17 @@ fn ensure_private_config_dir() -> Result<(), String> {
 
 /// Генерирует YAML конфиг для сервера и возвращает путь к файлу.
 pub fn generate_config(
-    app: &AppHandle,
     server: &Server,
-    ru_bypass: bool,
 ) -> Result<PathBuf, String> {
     ensure_private_config_dir()?;
-    let bypass = if ru_bypass { Some(bypass::load(app)?) } else { None };
     // корпоративная сеть Texstor: её подсети в тоннель (DNS — отдельно,
     // engine/linux/connect.rs через helper `corp-dns`)
     let keep: &[&str] = if super::corp::is_corp_node(server) { &super::corp::CORP_SUBNETS } else { &[] };
-    let yaml_str = generate_yaml(server, bypass, keep)?;
+    let policy = super::routing_policy(server);
+    let routing = policy.as_ref().map(|policy| TunRouting {
+        policy, system_dns: true, ipv6: true, health_proxy: None,
+    });
+    let yaml_str = generate_yaml(server, routing, keep)?;
 
     // суффикс-хэш от host:port — без него два сервера, чьи имена совпадают
     // после санитизации (например "Server #1" и "Server_#1" оба дают
@@ -98,7 +97,6 @@ pub fn generate_config(
 pub fn generate_wireguard_config(
     _app: &AppHandle,
     server: &Server,
-    _ru_bypass: bool,
 ) -> Result<PathBuf, String> {
     let profile = server.wireguard.as_ref().ok_or("Server has no WireGuard profile")?;
     ensure_private_config_dir()?;
@@ -127,7 +125,8 @@ pub fn generate_wireguard_config(
     }
 
     for (k, v) in &profile.obfuscation {
-        let key_capitalized = match k.to_ascii_lowercase().as_str() {
+        let normalized = k.to_ascii_lowercase();
+        let key_capitalized = match normalized.as_str() {
             "jc" => "Jc",
             "jmin" => "Jmin",
             "jmax" => "Jmax",

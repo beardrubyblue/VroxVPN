@@ -5,9 +5,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::app_update;
 use crate::engine::{self, ActiveConnection, EngineState, Slot};
-use crate::bypass;
 use crate::settings;
-use vrox_core::bypass::{update_ru_cidrs, update_ru_domains, UpdateResult};
 use vrox_core::ping;
 use vrox_core::subscription::Server;
 
@@ -15,6 +13,7 @@ use vrox_core::subscription::Server;
 pub struct ConnectionStatus {
     pub connected: bool,
     pub server_name: Option<String>,
+    pub kill_switch_active: bool,
 }
 
 #[tauri::command]
@@ -22,11 +21,19 @@ pub fn get_status(state: State<EngineState>) -> ConnectionStatus {
     let guard = state.0.lock().unwrap();
     match &*guard {
         Slot::Connected(conn) => ConnectionStatus {
+            #[cfg(target_os = "linux")]
+            connected: conn.handle.is_running(),
+            #[cfg(not(target_os = "linux"))]
             connected: true,
+            #[cfg(target_os = "linux")]
+            kill_switch_active: conn.handle.is_protected(),
+            #[cfg(not(target_os = "linux"))]
+            kill_switch_active: false,
             server_name: Some(conn.server_name.clone()),
         },
         _ => ConnectionStatus {
             connected: false,
+            kill_switch_active: false,
             server_name: None,
         },
     }
@@ -37,7 +44,6 @@ pub async fn connect(
     app: AppHandle,
     state: State<'_, EngineState>,
     server: Server,
-    ru_bypass: bool,
     kill_switch: bool,
 ) -> Result<(), String> {
     {
@@ -53,27 +59,42 @@ pub async fn connect(
         format!("[APP] Connecting to {} ({}:{})...", server.name, server.host, server.port),
     );
 
-    let result = connect_inner(&app, &server, ru_bypass).await;
+    #[cfg(target_os = "linux")]
+    let result = engine::spawn_client(&app, &server, kill_switch).await;
+    #[cfg(not(target_os = "linux"))]
+    let result = {
+        let _ = kill_switch;
+        engine::spawn_client(&app, &server).await
+    };
 
     let mut guard = state.0.lock().unwrap();
     match result {
-        Ok((handle, config_path)) => {
+        Ok((_handle, _config_path)) => {
+            #[cfg(target_os = "linux")]
+            if !_handle.is_running() {
+                *guard = Slot::Idle;
+                return Err("Тоннель завершился во время подключения".into());
+            }
             *guard = Slot::Connected(ActiveConnection {
-                handle,
-                config_path,
+                #[cfg(target_os = "linux")]
+                handle: _handle,
+                #[cfg(not(target_os = "linux"))]
+                config_path: _config_path,
                 server_name: server.name.clone(),
             });
             drop(guard);
             crate::log_buffer::add_log("INFO", format!("[APP] Connected to {}", server.name));
+            if let Some(policy) = crate::config_gen::routing_policy(&server) {
+                crate::log_buffer::add_log(
+                    "ROUTE",
+                    format!("Selective tunnel: {} domain rules, {} IP prefixes", policy.proxy_domains.len(), policy.proxy_cidrs.len()),
+                );
+                crate::log_buffer::add_log("DNS", "DNS over HTTPS: protected domains use the tunnel");
+            } else {
+                crate::log_buffer::add_log("ROUTE", format!("{} profile routing", server.resolved_protocol()));
+            }
             #[cfg(target_os = "linux")]
             crate::traffic_history::recorder::start(&app);
-            if kill_switch {
-                // best-effort: неудача kill switch не должна рвать уже
-                // установленное VPN-соединение, только лишает доп. защиты
-                if let Err(e) = engine::enable_killswitch(&app, &server.host) {
-                    eprintln!("[killswitch] не удалось включить: {e}");
-                }
-            }
             crate::app_protector::unfreeze_protected_apps(&app);
             crate::network_watcher::trigger_immediate_check(&app);
             Ok(())
@@ -84,21 +105,6 @@ pub async fn connect(
             Err(e)
         }
     }
-}
-
-async fn connect_inner(
-    app: &AppHandle,
-    server: &Server,
-    ru_bypass: bool,
-) -> Result<(engine::ConnectionHandle, String), String> {
-    // Генерация конфига (YAML-файл на Linux, JSON в памяти на macOS)
-    // теперь внутри engine::spawn_client — платформо-специфична, не
-    // общий контракт (см. docs/ARCHITECTURE.md, было открытым вопросом
-    // до появления control-bridge на macOS).
-    engine::ensure_polkit_rule(app)?;
-    engine::loosen_rp_filter(app)?;
-    engine::cleanup_interface(app);
-    engine::spawn_client(app, server, ru_bypass).await
 }
 
 #[tauri::command]
@@ -119,21 +125,16 @@ pub async fn disconnect(app: AppHandle, state: State<'_, EngineState>) -> Result
     #[cfg(target_os = "linux")]
     crate::traffic_history::recorder::flush(&app).await;
 
-    match engine::kill_client(&app, &conn.config_path).await {
+    #[cfg(target_os = "linux")]
+    let mut conn = conn;
+    #[cfg(target_os = "linux")]
+    let result = conn.handle.stop().await;
+    #[cfg(not(target_os = "linux"))]
+    let result = engine::kill_client(&app, &conn.config_path).await;
+
+    match result {
         Ok(()) => {
-            // на Linux это обёртка pkexec-процесса (реальный root-процесс
-            // hysteria2 уже убит выше); на macOS — `()`, no-op. Тип
-            // платформозависимый (ConnectionHandle, см. engine.rs) —
-            // `let _ =` тут единственный вариант, который не ловит
-            // clippy-предупреждение на ОДНОЙ из двух платформ
-            // (`conn.handle;` ловит no_effect на macOS, `drop(...)` ловит
-            // dropping_copy_types там же — на Linux всё было бы чисто).
-            #[allow(clippy::let_unit_value)]
-            let _ = conn.handle;
             *state.0.lock().unwrap() = Slot::Idle;
-            // best-effort: если kill switch не был включён, это безвредный
-            // no-op (см. disable_killswitch)
-            engine::disable_killswitch(&app);
             crate::app_protector::freeze_protected_apps(&app);
             crate::network_watcher::trigger_immediate_check(&app);
             Ok(())
@@ -147,15 +148,8 @@ pub async fn disconnect(app: AppHandle, state: State<'_, EngineState>) -> Result
     }
 }
 
-/// Суммарный трафик + текущая память тоннельного процесса с начала
-/// тоннеля (не дельта/скорость — это считает фронтенд между двумя
-/// опросами, см. App.tsx). На Linux читается прямо с `tun-vroxory` через
-/// `/proc/net/dev` + `/proc/<pid>/status` root-процесса `vroxcore` через
-/// privileged helper, на macOS — через `sendProviderMessage` к `.appex`
-/// (см. doc-комментарии `engine::linux::get_traffic_totals`/
-/// `engine::macos::get_traffic_totals`). Возвращает ошибку, если тоннель
-/// не активен — фронтенд должен сам не опрашивать в это время (см.
-/// App.tsx, опрос только пока connected).
+/// Суммарные счётчики. Linux читает /proc, Apple запрашивает расширение.
+/// Фронтенд опрашивает статистику, пока VPN подключён.
 ///
 /// `memory_bytes` — для индикатора в UI относительно ~50МБ (известный
 /// бюджет Apple для NE-расширений на iOS; на macOS жёсткого
@@ -179,15 +173,22 @@ pub async fn get_traffic_totals(
     app: AppHandle,
     state: State<'_, EngineState>,
 ) -> Result<TrafficTotals, String> {
-    let config_path = {
+    let tunnel = {
         let guard = state.0.lock().unwrap();
         match &*guard {
+            #[cfg(target_os = "linux")]
+            Slot::Connected(conn) => conn.handle.tunnel_pid(),
+            #[cfg(not(target_os = "linux"))]
             Slot::Connected(conn) => Some(conn.config_path.clone()),
             _ => None,
         }
     };
+    #[cfg(target_os = "linux")]
     let (upload_bytes, download_bytes, memory_bytes, debug) =
-        engine::get_traffic_totals(&app, config_path.as_deref()).await?;
+        engine::get_traffic_totals(&app, tunnel).await?;
+    #[cfg(not(target_os = "linux"))]
+    let (upload_bytes, download_bytes, memory_bytes, debug) =
+        engine::get_traffic_totals(&app, tunnel.as_deref()).await?;
     Ok(TrafficTotals {
         upload_bytes,
         download_bytes,
@@ -216,16 +217,6 @@ pub fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> Res
 pub async fn ping_servers(servers: Vec<Server>) -> Vec<ping::PingResult> {
     let pairs = servers.into_iter().map(|s| (s.name, s.host)).collect();
     ping::ping_all(pairs).await
-}
-
-#[tauri::command]
-pub async fn update_geoip(app: AppHandle) -> Result<UpdateResult, String> {
-    update_ru_cidrs(&bypass::user_root(&app)).await
-}
-
-#[tauri::command]
-pub async fn update_geosite(app: AppHandle) -> Result<UpdateResult, String> {
-    update_ru_domains(&bypass::user_root(&app)).await
 }
 
 #[tauri::command]

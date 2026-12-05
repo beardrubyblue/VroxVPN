@@ -13,7 +13,6 @@ APP_PROVISION="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/cf79
 
 echo "==> Building frontend and backend..."
 cd "$APP_DIR"
-pnpm build
 ./node_modules/.bin/tauri build --bundles app --no-sign
 
 echo "==> Embedding Network Extension..."
@@ -44,7 +43,6 @@ ditto "$BUNDLE_APP" "$DEST_APP"
 echo "==> Cleaning up build bundle to prevent Spotlight duplicates..."
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$BUNDLE_APP" 2>/dev/null || true
 rm -rf "$BUNDLE_APP"
-rm -rf "$APP_DIR/dist"
 
 echo "==> Registering /Applications/vrox.vpn.app with LaunchServices & pluginkit..."
 pluginkit -r /Applications/.vrox.vpn.ios.app/Wrapper/vrox.vpn.app/PlugIns/VroxTunnelExtension.appex 2>/dev/null || true

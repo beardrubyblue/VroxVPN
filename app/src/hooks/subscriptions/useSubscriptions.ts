@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { subscriptionNameFromUrl } from "@/utils/format";
-import type { CachedSubscription, PingResult, Server, Subscription, SubscriptionMeta } from "@/types";
+import type { PingResult, Server, Subscription, SubscriptionMeta } from "@/types";
 import {
   cachedSubscription,
   emptySubscription,
@@ -60,28 +60,19 @@ export function useSubscriptions(pushToast: TPushToast) {
     await Promise.all(subscriptionsRef.current.map((sub) => refresh(sub.url)));
   }
 
-  // Возвращает серверы всех подписок — useAppBootstrap ищет среди них
-  // последний выбранный.
-  // Раньше узлы подписок не сохранялись вовсе (в settings.json только
-  // url и имя) — после запуска экран Nodes был пуст до конца загрузки, а
-  // без сети пуст совсем. Теперь сначала показываем кеш и не ждём
-  // загрузку подписок, у которых он есть; ждём только подписки без кеша.
-  async function loadFromMetas(metas: SubscriptionMeta[]): Promise<Server[]> {
+  // Пока сеть обновляет группы, сохранённый узел уже доступен из кеша.
+  async function loadFromMetas(metas: SubscriptionMeta[], onServers: (servers: Server[]) => void) {
+    if (metas.length === 0) return;
     const cache = await loadCache();
-    setSubscriptions(
-      metas.map((meta) => (cache[meta.url] ? cachedSubscription(meta, cache[meta.url]) : emptySubscription(meta))),
-    );
-    const loaded = await Promise.all(metas.map((meta) => loadOne(meta.url, cache[meta.url])));
-    return loaded.flat();
-  }
-
-  async function loadOne(url: string, cached: CachedSubscription | undefined): Promise<Server[]> {
-    if (!cached) return (await refresh(url)) ?? [];
-    // загрузка не удалась — пингуем хотя бы кешированные узлы
-    refresh(url).then((fetched) => {
-      if (!fetched) ping(url, cached.servers);
-    });
-    return cached.servers;
+    const groups = metas.map((meta) => cache[meta.url] ? cachedSubscription(meta, cache[meta.url]) : emptySubscription(meta));
+    setSubscriptions(groups);
+    onServers(groups.flatMap((group) => group.servers));
+    for (const group of groups) {
+      void refresh(group.url).then((fetched) => {
+        if (fetched) onServers(fetched);
+        else if (group.servers.length > 0) void ping(group.url, group.servers);
+      });
+    }
   }
 
   async function addFromUrl(url: string): Promise<boolean> {

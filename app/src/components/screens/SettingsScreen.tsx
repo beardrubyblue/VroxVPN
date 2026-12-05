@@ -1,25 +1,17 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { Ic } from "@/design/icons";
 import type { UpdateInfo } from "@/types";
-import { isMobile } from "@/utils/platform";
+import { isLinux, isMobile } from "@/utils/platform";
 
 export type Theme = "light" | "dark";
 
 interface SettingsScreenProps {
   theme: Theme;
   setTheme: (t: Theme) => void;
-  ruBypass: boolean;
-  onRuBypassChange: (v: boolean) => void;
   killSwitch: boolean;
   onKillSwitchChange: (v: boolean) => void;
-  dpiDesync: boolean;
-  onDpiDesyncChange: (v: boolean) => void;
   connected: boolean;
-  geoipLoading: boolean;
-  onUpdateGeoip: () => void;
-  geositeLoading: boolean;
-  onUpdateGeosite: () => void;
-  bypassStatus: string;
   updateChecking: boolean;
   onCheckUpdate: () => void;
   updateInfo: UpdateInfo | null;
@@ -137,6 +129,9 @@ function UpdateButton({ label = "UPDATE", solid, loading, onClick }: { label?: s
 }
 
 export function SettingsScreen(p: SettingsScreenProps) {
+  const [version, setVersion] = useState("");
+  useEffect(() => { void getVersion().then(setVersion).catch(() => {}); }, []);
+
   return (
     <div className="vrox-screen">
       <div style={{ padding: "var(--screen-top) 20px 8px" }}>
@@ -187,43 +182,21 @@ export function SettingsScreen(p: SettingsScreenProps) {
           ))}
         </div>
 
-        <SetGroup title="PROTECTION">
-          <SetRow
-            title="Kill switch"
-            sub="Block all traffic if the tunnel drops"
-            right={<SetSwitch on={p.killSwitch} onChange={p.onKillSwitchChange} disabled={p.connected} />}
-            last
-          />
-        </SetGroup>
-
-        <SetGroup title="ROUTING & ANTI-CENSORSHIP">
-          <SetRow
-            title="Russian services direct"
-            sub="Send RU traffic outside the tunnel"
-            right={<SetSwitch on={p.ruBypass} onChange={p.onRuBypassChange} disabled={p.connected} />}
-          />
-          <SetRow
-            title="DPI Desynchronization (ByeDPI)"
-            sub="Direct unthrottled YouTube & Discord via SNI split"
-            right={<SetSwitch on={p.dpiDesync} onChange={p.onDpiDesyncChange} disabled={p.connected} />}
-          />
-          <SetRow
-            title="Russia IP database"
-            sub={p.bypassStatus && p.bypassStatus.startsWith("geoip") ? p.bypassStatus : "geoip · IP ranges"}
-            right={<UpdateButton loading={p.geoipLoading} onClick={p.onUpdateGeoip} />}
-          />
-          <SetRow
-            title="Russia domain list"
-            sub={p.bypassStatus && p.bypassStatus.startsWith("geosite") ? p.bypassStatus : "geosite · domains"}
-            right={<UpdateButton loading={p.geositeLoading} onClick={p.onUpdateGeosite} />}
-            last
-          />
-        </SetGroup>
+        {isLinux && (
+          <SetGroup title="PROTECTION">
+            <SetRow
+              title="Kill switch"
+              sub="Block protected destinations if the tunnel drops"
+              right={<SetSwitch on={p.killSwitch} onChange={p.onKillSwitchChange} disabled={p.connected} />}
+              last
+            />
+          </SetGroup>
+        )}
 
         <SetGroup title="DIAGNOSTICS &amp; LOGS">
           <SetRow
             title="Connection logs"
-            sub="Live routing, DNS observations &amp; ByeDPI desync"
+            sub="Tunnel connection, routes, DNS and errors"
             right={
               <button
                 onClick={p.onOpenLogs}
@@ -250,7 +223,7 @@ export function SettingsScreen(p: SettingsScreenProps) {
 
         <SetGroup title="APP VERSION">
           <SetRow
-            title="vrox.vpn 4.0.0"
+            title={version ? `vrox.vpn ${version}` : "vrox.vpn"}
             sub={p.updateInfo ? `Update available · ${p.updateInfo.version}` : undefined}
             right={
               p.updateInfo && p.updateInfo.autoInstallable ? (

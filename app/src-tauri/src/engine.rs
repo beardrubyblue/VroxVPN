@@ -4,11 +4,6 @@
 //! общий, поэтому это один и тот же модуль `engine::macos`, не два)
 //! живёт в engine::linux / engine::macos / engine::android — см. их
 //! доккомменты.
-//! Публичный API (`ensure_polkit_rule`, `loosen_rp_filter`,
-//! `cleanup_interface`, `cleanup_orphans`, `spawn_client`,
-//! `kill_client`, `enable_killswitch`, `disable_killswitch`)
-//! одинаковый на всех платформах, чтобы commands.rs/lib.rs не знали,
-//! на какой платформе они работают.
 
 use std::sync::Mutex;
 
@@ -50,20 +45,13 @@ pub struct MemoryDebug {
     pub wg_error: Option<String>,
 }
 
-/// Платформенно-специфичный "хвост" активного соединения, который нужно
-/// освободить при disconnect, но который commands.rs не интерпретирует
-/// сам (просто `drop`-ает) — на Linux это обёртка pkexec-процесса
-/// (`CommandChild`), на macOS/iOS под NetworkExtension (и на Android под
-/// VpnService — тоннель внутри нашего же процесса) отдельного
-/// процесса, который мы сами породили, не существует вообще (тоннель
-/// живёт в `.appex`-расширении, управляемом ОС), поэтому там это `()`.
-#[cfg(target_os = "linux")]
-pub type ConnectionHandle = Option<tauri_plugin_shell::process::CommandChild>;
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
 pub type ConnectionHandle = ();
 
 pub struct ActiveConnection {
+    #[cfg(target_os = "linux")]
     pub handle: ConnectionHandle,
+    #[cfg(not(target_os = "linux"))]
     pub config_path: String,
     pub server_name: String,
 }

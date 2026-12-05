@@ -105,7 +105,7 @@ pub fn generate_provider_config_json(server: &Server) -> serde_json::Value {
     // коммит 194efda), но память на приём ограничивают не bandwidth, а
     // QUIC receive windows (netunnel/quic_flow_control.go) — сервер не может
     // держать в полёте больше окна при любом congestion control.
-    serde_json::json!({
+    let mut config = serde_json::json!({
         "protocol": "hysteria2",
         "server": format!("{}:{}", server_addr, server.port),
         "auth": server.password,
@@ -119,7 +119,15 @@ pub fn generate_provider_config_json(server: &Server) -> serde_json::Value {
         "inet4Addr": "100.100.100.101/30",
         "inet6Addr": "2001::ffff:ffff:ffff:fff1/126",
         "mtu": 1500,
-    })
+    });
+    if let Some(policy) = super::routing_policy(server) {
+        let (ipv4, ipv6) = policy.routes(true);
+        config["routing"] = policy.engine_config(true);
+        config["ipv4Routes"] = serde_json::json!(ipv4);
+        config["ipv6Routes"] = serde_json::json!(ipv6);
+        config["dnsServers"] = serde_json::json!([vrox_core::config_gen::ROUTING_DNS]);
+    }
+    config
 }
 
 #[cfg(test)]

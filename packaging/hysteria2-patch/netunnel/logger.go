@@ -10,7 +10,7 @@ import (
 // LogEntry — отдельная запись в кольцевом буфере логов.
 type LogEntry struct {
 	Time  string `json:"time"`
-	Level string `json:"level"` // "INFO", "WARN", "ERROR", "ROUTE", "DESYNC", "DNS", "DIAL"
+	Level string `json:"level"` // "INFO", "WARN", "ERROR", "ROUTE", "DNS", "DIAL"
 	Msg   string `json:"msg"`
 }
 

@@ -3,9 +3,6 @@
 
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 
-use tauri::AppHandle;
-
-use super::helper::{run_helper, run_helper_with_stdin};
 use super::TUN_IFACE;
 
 const KILLSWITCH_TABLE: &str = "vroxory_killswitch";
@@ -31,17 +28,26 @@ fn safe_server_ip(host: &str) -> String {
     "0.0.0.0/32".to_string()
 }
 
-/// Включает kill switch — nftables-таблица с `policy drop` на output,
-/// пропускающая только TUN/loopback/локальные сети/сам VPN-сервер.
-/// Порт core/kill_switch.py::KillSwitch.enable. Опциональная защита
-/// (тогл в настройках, выключена по умолчанию) — в Python-версии была
-/// спрятана из UI из-за нестабильности, здесь включается аккуратно:
-/// best-effort cleanup при старте приложения и при disconnect (см.
-/// disable_killswitch), чтобы неудачное отключение не блокировало сеть
-/// навсегда.
-pub fn enable_killswitch(app: &AppHandle, vpn_server_host: &str) -> Result<(), String> {
-    let ip = safe_server_ip(vpn_server_host);
-    let rules = format!(
+/// Правила устанавливает помощник в пределах авторизованной сессии.
+pub(super) fn rules(server: &vrox_core::subscription::Server) -> String {
+    if let Some(policy) = crate::config_gen::routing_policy(server) {
+        let (ipv4, ipv6) = policy.routes(true);
+        let ipv4 = ipv4.join(", ");
+        let ipv6 = ipv6.join(", ");
+        return format!(
+            "table inet {KILLSWITCH_TABLE} {{
+    chain output {{
+        type filter hook output priority 0; policy accept;
+        oifname \"lo\" accept
+        oifname != \"{TUN_IFACE}\" ip daddr {{ {ipv4} }} drop
+        oifname != \"{TUN_IFACE}\" ip6 daddr {{ {ipv6} }} drop
+    }}
+}}
+"
+        );
+    }
+    let ip = safe_server_ip(&server.host);
+    format!(
         "table inet {KILLSWITCH_TABLE} {{
     chain output {{
         type filter hook output priority 0; policy drop;
@@ -54,12 +60,5 @@ pub fn enable_killswitch(app: &AppHandle, vpn_server_host: &str) -> Result<(), S
     }}
 }}
 "
-    );
-    run_helper_with_stdin(app, &["nft-apply"], &rules)
-}
-
-/// Снимает kill switch — best-effort: если таблицы нет (kill switch не
-/// был включён или уже снят), nft вернёт ошибку, которую игнорируем.
-pub fn disable_killswitch(app: &AppHandle) {
-    let _ = run_helper(app, &["nft-delete-table", KILLSWITCH_TABLE]);
+    )
 }

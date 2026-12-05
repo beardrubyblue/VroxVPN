@@ -1,0 +1,9 @@
+{
+  "build": {
+    "beforeBuildCommand": "bash ../packaging/build-linux-sidecar.sh && bash ../packaging/cache/frontend.sh"
+  },
+  "bundle": {
+    "externalBin": ["binaries/vroxcore"],
+    "resources": ["resources/privileged_helper.sh"]
+  }
+}

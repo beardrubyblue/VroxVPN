@@ -10,7 +10,7 @@ func TestLoggerRingBuffer(t *testing.T) {
 
 	Log("INFO", "first message")
 	Logf("ROUTE", "routed %s to %s", "1.2.3.4", "direct")
-	Log("DESYNC", "split SNI at pos 37")
+	Log("DNS", "DNS over HTTPS active")
 
 	jsonStr := GetLogs()
 	var entries []LogEntry
@@ -28,7 +28,7 @@ func TestLoggerRingBuffer(t *testing.T) {
 	if entries[1].Level != "ROUTE" || entries[1].Msg != "routed 1.2.3.4 to direct" {
 		t.Errorf("unexpected entry 1: %+v", entries[1])
 	}
-	if entries[2].Level != "DESYNC" || entries[2].Msg != "split SNI at pos 37" {
+	if entries[2].Level != "DNS" || entries[2].Msg != "DNS over HTTPS active" {
 		t.Errorf("unexpected entry 2: %+v", entries[2])
 	}
 

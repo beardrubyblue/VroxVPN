@@ -21,9 +21,6 @@ type ruRouter struct {
 
 	// Доменный матчер и кэш DNS-ответов по TTL.
 	domains *domainMatcher
-
-	desyncEnabled bool
-	desyncDomains []string
 }
 
 type domainMatcher struct {
@@ -32,36 +29,22 @@ type domainMatcher struct {
 	directIPs map[string]time.Time // IP -> время истечения
 }
 
-func newRURouter(cidrs []string, domains []string, desyncEnabled bool, desyncDomains []string) *ruRouter {
-	if len(cidrs) == 0 && len(domains) == 0 && !desyncEnabled {
+func newRURouter(cidrs []string, domains []string) *ruRouter {
+	if len(cidrs) == 0 && len(domains) == 0 {
 		return nil
 	}
 
 	r := &ruRouter{
 		domains: &domainMatcher{
-			suffixes:  make(map[string]struct{}, len(domains)+len(defaultDesyncDomains)+len(desyncDomains)),
+			suffixes:  make(map[string]struct{}, len(domains)),
 			directIPs: make(map[string]time.Time),
 		},
-		desyncEnabled: desyncEnabled,
-		desyncDomains: desyncDomains,
 	}
 
 	for _, d := range domains {
 		d = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(d), "."))
 		if d != "" {
 			r.domains.suffixes[d] = struct{}{}
-		}
-	}
-
-	if desyncEnabled {
-		for _, d := range defaultDesyncDomains {
-			r.domains.suffixes[d] = struct{}{}
-		}
-		for _, d := range desyncDomains {
-			d = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(d), "."))
-			if d != "" {
-				r.domains.suffixes[d] = struct{}{}
-			}
 		}
 	}
 
@@ -112,82 +95,6 @@ func (r *ruRouter) isDirect(ip netip.Addr) bool {
 	}
 
 	return false
-}
-
-func (r *ruRouter) isDesyncEnabled() bool {
-	return r != nil && r.desyncEnabled
-}
-
-var desyncCandidatePrefixes = func() []netip.Prefix {
-	raw := []string{
-		// Discord & Cloudflare media/CDN
-		"162.158.0.0/15",
-		"172.64.0.0/13",
-		"104.16.0.0/13",
-		"104.24.0.0/14",
-		"198.41.128.0/17",
-	}
-	var res []netip.Prefix
-	for _, s := range raw {
-		if p, err := netip.ParsePrefix(s); err == nil {
-			res = append(res, p)
-		}
-	}
-	return res
-}()
-
-func (r *ruRouter) isDesyncCandidate(ip netip.Addr) bool {
-	if r == nil || !r.desyncEnabled || !ip.IsValid() {
-		return false
-	}
-	if r.domains != nil && r.domains.isDirectIP(ip.String()) {
-		return true
-	}
-	for _, p := range desyncCandidatePrefixes {
-		if p.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
-
-func (r *ruRouter) getDesyncDomains() []string {
-	if r == nil {
-		return nil
-	}
-	return r.desyncDomains
-}
-
-func (r *ruRouter) isDirectDomain(domain string) bool {
-	if r == nil || r.domains == nil {
-		return false
-	}
-	return r.domains.matchesDomain(domain)
-}
-
-func (r *ruRouter) markDirectIP(ip string, ttlSeconds int) {
-	if r == nil || r.domains == nil || ip == "" {
-		return
-	}
-	if ttlSeconds < 60 {
-		ttlSeconds = 60
-	}
-	r.domains.mu.Lock()
-	defer r.domains.mu.Unlock()
-
-	// Защита от переполнения памяти при долгой работе
-	if len(r.domains.directIPs) > 1024 {
-		now := time.Now()
-		for k, exp := range r.domains.directIPs {
-			if now.After(exp) {
-				delete(r.domains.directIPs, k)
-			}
-		}
-		if len(r.domains.directIPs) > 2048 {
-			r.domains.directIPs = make(map[string]time.Time)
-		}
-	}
-	r.domains.directIPs[ip] = time.Now().Add(time.Duration(ttlSeconds) * time.Second)
 }
 
 func (d *domainMatcher) matchesDomain(name string) bool {
