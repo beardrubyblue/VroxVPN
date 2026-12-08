@@ -37,6 +37,7 @@ APP_DIR="$REPO_ROOT/app"
 APPLE_DIR="$APP_DIR/src-tauri/gen/apple"
 ARCHIVE_PATH="$APPLE_DIR/build/app_iOS.xcarchive"
 EXPORT_PATH="$APPLE_DIR/build/export-appstore"
+EXPORT_OPTIONS_PLIST="${VROX_EXPORT_OPTIONS_PLIST:-$APPLE_DIR/ExportOptionsManual.plist}"
 TEAM_ID="${TEAM_ID:-QRZT5R3Q28}"
 
 # Файлы, которые трогает agvtool (см. шапку) — пути от корня репозитория.
@@ -93,7 +94,7 @@ echo "==> [2/3] Export (.ipa, Manual-подпись)"
 xcodebuild -exportArchive \
     -archivePath "$ARCHIVE_PATH" \
     -exportPath "$EXPORT_PATH" \
-    -exportOptionsPlist "$APPLE_DIR/ExportOptionsManual.plist" | tail -10
+    -exportOptionsPlist "$EXPORT_OPTIONS_PLIST" | tail -10
 
 IPA_PATH="$(find "$EXPORT_PATH" -maxdepth 1 -name '*.ipa' | head -1)"
 if [[ -z "$IPA_PATH" ]]; then

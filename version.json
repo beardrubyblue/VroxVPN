@@ -1,8 +1,8 @@
 {
-  "version": "4.1.1",
-  "download_url": "https://github.com/beardrubyblue/VroxVPN/releases/download/v4.1.1/vrox.vpn_4.1.1_amd64.deb",
-  "sha256": "fbcace2afb90a9495d8e95c643aa37cf4d1e14d7fbf308809e4584020a4904dc",
-  "changelog": "Выборочная маршрутизация, быстрый запуск, жест назад и сужение привилегий Linux",
+  "version": "4.1.2",
+  "download_url": "https://github.com/beardrubyblue/VroxVPN/releases/download/v4.1.2/vrox.vpn_4.1.2_amd64.deb",
+  "sha256": "00677b15f7cdaa381ba984149409e312c43cd349389798ea6e70a67c5af8c4fa",
+  "changelog": "64 доменных правила и 14 IP-подсетей для выборочной маршрутизации",
   "min_version": "1.0.0",
-  "released_at": "2026-12-05T22:36:53Z"
+  "released_at": "2026-12-08T13:12:13Z"
 }
