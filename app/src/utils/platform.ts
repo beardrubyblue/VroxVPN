@@ -21,4 +21,5 @@ export const isAndroid = appleRuntime === undefined && /Android/.test(userAgent)
 export const isLinux = appleRuntime === undefined && /Linux/.test(userAgent) && !isAndroid;
 export const isMobile = isIOS || isAndroid;
 export const isDesktop = typeof window !== "undefined" && !isMobile;
+export const hasSystemTray = isDesktop && appleRuntime === undefined;
 export const supportsSecurityAudit = !isIOS;

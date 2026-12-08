@@ -20,6 +20,7 @@
         "resizable": false,
         "maximizable": false,
         "theme": "Dark",
+        "backgroundColor": "#0a0a0a",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": {
@@ -37,6 +38,7 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "visible": false,
+        "create": false,
         "url": "index.html?view=popover"
       }
     ],

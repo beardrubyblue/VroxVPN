@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ConnectionStatus, Server } from "@/types";
 import { getServerKey, isSameServer, listServerDisplayNames } from "@/utils/server";
-import { isDesktop } from "@/utils/platform";
+import { hasSystemTray } from "@/utils/platform";
 
 interface UseConnectionArgs {
   // все узлы: серверы подписок + WireGuard-конфиги
@@ -69,7 +69,7 @@ export function useConnection({ servers, killSwitch, pushToast }: UseConnectionA
   // пинг/обновление), а при смене подключения переподписываемся, это
   // происходит редко
   useEffect(() => {
-    if (!isDesktop) return;
+    if (!hasSystemTray) return;
     const unlistenToggle = listen("tray-toggle-connection", () => {
       void toggleConnection();
     });
@@ -88,7 +88,7 @@ export function useConnection({ servers, killSwitch, pushToast }: UseConnectionA
 
   // зеркалим текущее состояние в меню трея
   useEffect(() => {
-    if (!isDesktop) return;
+    if (!hasSystemTray) return;
     const { names, nameOf } = listServerDisplayNames(servers);
     void invoke("sync_tray", {
       connected: status.connected || Boolean(status.kill_switch_active),

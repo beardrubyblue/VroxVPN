@@ -87,9 +87,13 @@ pub async fn fetch_subscription(app: AppHandle, url: String) -> Result<Subscript
 
 /// Весь кеш: url подписки → последний удачный ответ.
 #[tauri::command]
-pub fn get_cached_subscriptions(app: AppHandle) -> Cache {
-    let _guard = FILE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    load(&app)
+pub async fn get_cached_subscriptions(app: AppHandle) -> Result<Cache, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = FILE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        load(&app)
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 /// Подписку удалили — её узлы (с паролями) на диске больше не нужны.

@@ -13,7 +13,7 @@
 mod desktop_impl {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-    use tauri::{AppHandle, Emitter, Manager, Wry};
+    use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder, Wry};
 
     const TOGGLE_ID: &str = "tray_toggle";
     const SHOW_ID: &str = "tray_show";
@@ -95,7 +95,7 @@ mod desktop_impl {
                 } = event
                 {
                     let app = tray.app_handle();
-                    if let Some(popover) = app.get_webview_window("tray_popover") {
+                    if let Ok(Some(popover)) = tray_popover(app) {
                         if let Ok(is_visible) = popover.is_visible() {
                             if is_visible {
                                 let _ = popover.hide();
@@ -128,6 +128,36 @@ mod desktop_impl {
                 }
             });
         builder.build(app)
+    }
+
+    // The tray menu is available at launch. Its WebView is only needed on the first click.
+    fn tray_popover(app: &AppHandle) -> tauri::Result<Option<WebviewWindow>> {
+        const LABEL: &str = "tray_popover";
+        if let Some(popover) = app.get_webview_window(LABEL) {
+            return Ok(Some(popover));
+        }
+        let Some(config) = app.config().app.windows.iter().find(|window| window.label == LABEL) else {
+            return Ok(None);
+        };
+        let popover = WebviewWindowBuilder::from_config(app, config)?.build()?;
+        let window = popover.clone();
+        popover.on_window_event(move |event| {
+            if let tauri::WindowEvent::Focused(false) = event {
+                let _ = window.hide();
+            }
+        });
+
+        #[cfg(target_os = "macos")]
+        if let Ok(ns_win_ptr) = popover.ns_window() {
+            unsafe {
+                let obj = ns_win_ptr as *mut objc2::runtime::AnyObject;
+                let () = objc2::msg_send![obj, setOpaque: false];
+                let clear_color: *mut objc2::runtime::AnyObject =
+                    objc2::msg_send![objc2::class!(NSColor), clearColor];
+                let () = objc2::msg_send![obj, setBackgroundColor: clear_color];
+            }
+        }
+        Ok(Some(popover))
     }
 
     fn build_menu(

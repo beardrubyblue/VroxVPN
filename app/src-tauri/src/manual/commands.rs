@@ -6,8 +6,10 @@ use super::store;
 use vrox_core::subscription::Server;
 
 #[tauri::command]
-pub fn list_manual_servers(app: AppHandle) -> Vec<Server> {
-    store::list(&app)
+pub async fn list_manual_servers(app: AppHandle) -> Result<Vec<Server>, String> {
+    tauri::async_runtime::spawn_blocking(move || store::list(&app))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// `text` — ссылка hysteria2:// или .conf WireGuard: вставленный текст,
